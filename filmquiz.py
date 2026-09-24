@@ -1,22 +1,14 @@
-"""Browser-based opponent film quiz built from the tagged CSV summary."""
-
 from __future__ import annotations
-
 import csv
 import json
 import random
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
-
-
 BASE_DIR = Path(__file__).parent
 CSV_PATH = next(BASE_DIR.glob("*.csv"), None)
 PORT = 8000
-
-
 def load_film_data() -> dict:
-		"""Turn the tagged film summary into a compact browser-friendly model."""
 		if CSV_PATH is None:
 				raise FileNotFoundError("Add a CSV file next to filmquiz.py before starting the app.")
 
@@ -27,7 +19,6 @@ def load_film_data() -> dict:
 		maximum_total = max(int(row.get("Total") or 0) for row in rows)
 		teams: dict[str, dict] = {}
 		current_team: str | None = None
-
 		for row in rows:
 				name = (row.get("") or "").strip()
 				if not name or name == "Total Clips":
@@ -52,11 +43,7 @@ def load_film_data() -> dict:
 						}
 
 		return {"actions": headers, "teams": teams, "source": CSV_PATH.name}
-
-
 FILM_DATA = load_film_data()
-
-
 PAGE = r"""<!doctype html>
 <html lang="en">
 <head>
@@ -132,8 +119,6 @@ PAGE = r"""<!doctype html>
 		document.querySelector('#start').addEventListener('click', () => { questions=makeQuestions(teamSelect.value, document.querySelector('#mode').value, Number(document.querySelector('#count').value)); current=0; score=0; document.querySelector('#score').textContent='0'; document.querySelector('#accuracy').textContent='0%'; render(); });
 	</script>
 </body></html>"""
-
-
 class QuizHandler(BaseHTTPRequestHandler):
 		def do_GET(self) -> None:
 				if urlparse(self.path).path != "/":
@@ -149,8 +134,6 @@ class QuizHandler(BaseHTTPRequestHandler):
 
 		def log_message(self, format: str, *args: object) -> None:
 				return
-
-
 if __name__ == "__main__":
 		print(f"Film Room Quiz running at http://localhost:{PORT}")
 		ThreadingHTTPServer(("localhost", PORT), QuizHandler).serve_forever()
