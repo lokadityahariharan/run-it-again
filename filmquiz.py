@@ -6,43 +6,57 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 BASE_DIR = Path(__file__).parent
-CSV_PATH = next(BASE_DIR.glob("*.csv"), None)
+CSV_PATHS = sorted(BASE_DIR.glob("*.csv"))
 PORT = 8000
 def load_film_data() -> dict:
-		if CSV_PATH is None:
-				raise FileNotFoundError("Add a CSV file next to filmquiz.py before starting the app.")
+		if not CSV_PATHS:
+				raise FileNotFoundError("Add CSV files next to filmquiz.py before starting the app.")
 
-		with CSV_PATH.open(newline="", encoding="utf-8-sig") as csv_file:
-				rows = list(csv.DictReader(csv_file))
+		def number(value: str | None) -> float:
+			try:
+				return float(value or 0)
+			except ValueError:
+				return 0
 
-		headers = [header for header in rows[0] if header and header != "Total"]
-		maximum_total = max(int(row.get("Total") or 0) for row in rows)
 		teams: dict[str, dict] = {}
-		current_team: str | None = None
-		for row in rows:
+		actions: set[str] = set()
+		loaded_files = 0
+		for csv_path in CSV_PATHS:
+			with csv_path.open(newline="", encoding="utf-8-sig") as csv_file:
+				reader = csv.DictReader(csv_file)
+				rows = list(reader)
+				fieldnames = reader.fieldnames or []
+				if not rows or "" not in fieldnames or "P&R BH" not in fieldnames:
+					# Ignore transposed duplicates and box-score exports. Only the
+					# player-by-play-type reports drive the film quiz.
+					continue
+
+			headers = [header for header in fieldnames if header and header != "Total"]
+			actions.update(headers)
+			# Each valid game export starts with a team summary row. Team rows
+			# have the same total as that first summary row; player rows do not.
+			first_team_total = number(rows[0].get("Total"))
+			current_team: str | None = None
+			for row in rows:
 				name = (row.get("") or "").strip()
 				if not name or name == "Total Clips":
-						continue
-
-				counts = {
-						action: int(row.get(action) or 0)
-						for action in headers
-						if int(row.get(action) or 0) > 0
-				}
-
-				# Team summary rows are the largest-total rows in this export.
-				if int(row.get("Total") or 0) == maximum_total:
-						current_team = name
-						teams[current_team] = {"total": int(row.get("Total") or 0), "players": {}}
-						continue
-
-				if current_team is not None:
-						teams[current_team]["players"][name] = {
-								"total": int(row.get("Total") or 0),
-								"counts": counts,
-						}
-
-		return {"actions": headers, "teams": teams, "source": CSV_PATH.name}
+					continue
+				counts = {action: number(row.get(action)) for action in headers if number(row.get(action)) > 0}
+				total = number(row.get("Total"))
+				if total == first_team_total:
+					current_team = name
+					teams.setdefault(current_team, {"total": 0, "players": {}})
+					teams[current_team]["total"] += total
+					continue
+				if current_team is None:
+					continue
+				team = teams[current_team]
+				player = team["players"].setdefault(name, {"total": 0, "counts": {}})
+				player["total"] += total
+				for action, count in counts.items():
+					player["counts"][action] = player["counts"].get(action, 0) + count
+			loaded_files += 1
+		return {"actions": sorted(actions), "teams": teams, "source": f"{loaded_files} games"}
 FILM_DATA = load_film_data()
 PAGE = r"""<!doctype html>
 <html lang="en">
@@ -81,11 +95,11 @@ PAGE = r"""<!doctype html>
 </head>
 <body>
 	<main class="shell">
-		<header><div><div class="kicker">Opponent preparation / film room</div><h1>Film Room<br>Quiz</h1></div><div class="source">Built from<br><strong id="source"></strong></div></header>
+		<header><div><div class="kicker">Opponent preparation / film room</div><h1>Film Room<br>Quiz</h1></div><div class="source">Study the opponent.<br><strong id="source">Know their next move.</strong></div></header>
 		<div class="layout">
 			<aside class="panel">
 				<label for="team">Team</label><select id="team"></select>
-				<label for="mode">Quiz mode</label><select id="mode"><option value="player-action">Player → most common action</option><option value="action-player">Action → most likely player</option><option value="team-action">Team → most frequent action</option><option value="true-false">Scouting statement: true or false</option></select>
+				<label for="mode">Quiz mode</label><select id="mode"><option value="player-action">Player → go-to move</option><option value="action-player">Action → likely player</option><option value="team-action">Team → favorite action</option><option value="true-false">Scouting statement: true or false</option></select>
 				<label for="count">Questions</label><select id="count"><option>5</option><option selected>10</option><option>15</option></select>
 				<button id="start">Start quiz</button>
 				<div class="stats"><div class="stat"><strong id="score">0</strong><span>score</span></div><div class="stat"><strong id="progress">0/0</strong><span>progress</span></div><div class="stat"><strong id="accuracy">0%</strong><span>accuracy</span></div></div>
@@ -98,24 +112,27 @@ PAGE = r"""<!doctype html>
 		const teamSelect = document.querySelector('#team');
 		const quiz = document.querySelector('#quiz');
 		let questions = [], current = 0, score = 0, answered = false;
-		document.querySelector('#source').textContent = data.source;
 		Object.keys(data.teams).forEach(team => teamSelect.add(new Option(team, team)));
 		const esc = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 		const shuffle = values => [...values].sort(() => Math.random() - .5);
+		const questionChoices = (choices, answer) => shuffle([answer, ...shuffle(choices.filter(choice => choice !== answer)).slice(0, 3)]);
 		function actionTotals(team) { const totals = {}; Object.values(team.players).forEach(player => Object.entries(player.counts).forEach(([action, count]) => totals[action] = (totals[action] || 0) + count)); return totals; }
 		function makeQuestions(teamName, mode, count) {
 			const team = data.teams[teamName], players = Object.entries(team.players).filter(([, p]) => p.total > 0), actions = data.actions;
 			const totals = actionTotals(team);
 			const common = entries => entries.sort((a,b) => b[1] - a[1])[0];
 			let made = [];
-			if (mode === 'player-action') players.forEach(([name, player]) => { const answer = common(Object.entries(player.counts)); if (answer) made.push({text:`What is ${name}'s most frequent tagged action?`, answer:answer[0], detail:`${name} has ${answer[1]} clips tagged ${answer[0]}.`, choices:actions}); });
-			if (mode === 'action-player') actions.forEach(action => { const ranked = players.map(([name,p]) => [name,p.counts[action] || 0]).sort((a,b) => b[1]-a[1]); if (ranked[0][1]) made.push({text:`Which player appears most often in ${action} clips?`, answer:ranked[0][0], detail:`${ranked[0][0]} leads this team with ${ranked[0][1]} ${action} clips.`, choices:players.map(([name])=>name)}); });
-			if (mode === 'team-action') { const answer = common(Object.entries(totals)); made.push({text:`Which action appears most often for ${teamName}?`, answer:answer[0], detail:`${answer[0]} leads the team with ${answer[1]} tagged clips.`, choices:actions}); }
-			if (mode === 'true-false') players.forEach(([name, player]) => { const answer = common(Object.entries(player.counts)); if (answer) { const truth = Math.random() > .5, claimed = truth ? answer[0] : shuffle(actions.filter(action => action !== answer[0]))[0]; made.push({text:`${name}'s most common action is ${claimed}.`, answer:truth ? 'True' : 'False', detail:`${name}'s most common action is ${answer[0]} (${answer[1]} clips).`, choices:['True','False']}); } });
-			return shuffle(made).slice(0, Math.min(count, made.length));
+			if (mode === 'player-action') players.forEach(([name, player]) => { const answer = common(Object.entries(player.counts)); if (answer) made.push({text:`What does ${name} do most often when they have the ball?`, answer:answer[0], detail:`The film shows ${name} going to ${answer[0]} most often, with ${answer[1]} examples.`, choices:actions}); });
+			if (mode === 'action-player') actions.forEach(action => { const ranked = players.map(([name,p]) => [name,p.counts[action] || 0]).sort((a,b) => b[1]-a[1]); if (ranked[0][1]) made.push({text:`Who do we see most often in ${action} situations?`, answer:ranked[0][0], detail:`${ranked[0][0]} leads this team in ${action} situations, with ${ranked[0][1]} examples.`, choices:players.map(([name])=>name)}); });
+			if (mode === 'team-action') { const answer = common(Object.entries(totals)); made.push({text:`Which action does ${teamName} use most often?`, answer:answer[0], detail:`${answer[0]} is the team's most common action, with ${answer[1]} examples in the film.`, choices:actions}); }
+			if (mode === 'true-false') players.forEach(([name, player]) => { const answer = common(Object.entries(player.counts)); if (answer) { const truth = Math.random() > .5, claimed = truth ? answer[0] : shuffle(actions.filter(action => action !== answer[0]))[0]; made.push({text:`${name} goes to ${claimed} more than anything else. Is that true?`, answer:truth ? 'True' : 'False', detail:`The film shows ${name}'s most common action is ${answer[0]}, with ${answer[1]} examples.`, choices:['True','False']}); } });
+			if (!made.length) return [];
+			const selected = [];
+			while (selected.length < count) selected.push(...shuffle(made).slice(0, Math.min(count - selected.length, made.length)));
+			return selected;
 		}
-		function render() { const q = questions[current]; if (!q) { quiz.className='panel quiz'; quiz.innerHTML=`<div class="question-meta">Session complete</div><h2>${score} / ${questions.length}</h2><p>You answered ${Math.round(score / questions.length * 100)}% correctly. Run it again with another mode or team.</p>`; return; } answered=false; document.querySelector('#progress').textContent=`${current+1}/${questions.length}`; quiz.className='panel quiz'; quiz.innerHTML=`<div class="question-meta">Question ${current+1} of ${questions.length}</div><h2>${esc(q.text)}</h2><div class="answers">${shuffle(q.choices).slice(0,4).map(choice=>`<button data-answer="${esc(choice)}">${esc(choice)}</button>`).join('')}</div><div class="feedback"></div><button class="next">Next question</button>`; quiz.querySelectorAll('.answers button').forEach(button=>button.addEventListener('click', () => answer(button, q))); quiz.querySelector('.next').addEventListener('click', () => { current++; render(); }); }
-		function answer(button, q) { if (answered) return; answered=true; const correct=button.dataset.answer === q.answer; if (correct) score++; quiz.querySelectorAll('.answers button').forEach(item => { item.disabled=true; if (item.dataset.answer === q.answer) item.classList.add('correct'); }); if (!correct) button.classList.add('wrong'); quiz.querySelector('.feedback').innerHTML=correct ? '<strong>Correct.</strong>' : '<strong>No.</strong>'; quiz.querySelector('.next').classList.add('visible'); document.querySelector('#score').textContent=score; document.querySelector('#accuracy').textContent=Math.round(score/(current+1)*100)+'%'; }
+		function render() { const q = questions[current]; if (!q) { quiz.className='panel quiz'; const finalAccuracy = questions.length ? Math.round(score / questions.length * 100) : 0; quiz.innerHTML=`<div class="question-meta">Session complete</div><h2>${score} / ${questions.length}</h2><p>You answered ${finalAccuracy}% correctly. Run it again with another mode or team.</p>`; return; } answered=false; document.querySelector('#progress').textContent=`${current+1}/${questions.length}`; quiz.className='panel quiz'; quiz.innerHTML=`<div class="question-meta">Question ${current+1} of ${questions.length}</div><h2>${esc(q.text)}</h2><div class="answers">${questionChoices(q.choices, q.answer).map(choice=>`<button data-answer="${esc(choice)}">${esc(choice)}</button>`).join('')}</div><div class="feedback"></div><button class="next">Next question</button>`; quiz.querySelectorAll('.answers button').forEach(button=>button.addEventListener('click', () => answer(button, q))); quiz.querySelector('.next').addEventListener('click', () => { current++; render(); }); }
+		function answer(button, q) { if (answered) return; answered=true; const correct=button.dataset.answer === q.answer; if (correct) score++; quiz.querySelectorAll('.answers button').forEach(item => { item.disabled=true; if (item.dataset.answer === q.answer) item.classList.add('correct'); }); if (!correct) button.classList.add('wrong'); quiz.querySelector('.feedback').innerHTML=correct ? '<strong>Yes, correct.</strong>' : '<strong>No.</strong>'; quiz.querySelector('.next').classList.add('visible'); document.querySelector('#score').textContent=score; document.querySelector('#accuracy').textContent=Math.round(score/(current+1)*100)+'%'; }
 		document.querySelector('#start').addEventListener('click', () => { questions=makeQuestions(teamSelect.value, document.querySelector('#mode').value, Number(document.querySelector('#count').value)); current=0; score=0; document.querySelector('#score').textContent='0'; document.querySelector('#accuracy').textContent='0%'; render(); });
 	</script>
 </body></html>"""
