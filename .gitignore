@@ -1,3 +1,8 @@
+cloudflare account ID - 67c5515feda70b9489c66fa2b81487f7
+ api token - cfat_GubRd3B5GvBpAAj1tAkc4gVBPFK4T0eBdRGARxbO2c4bd866
+ access keyID - 44ee4dd2593d25cea03c5891e2d033b7
+ secret access key - f111f7cd3f565bdd2a2a0a602c3b40ecc6804a633570a13d206d3db0de81d62e
+
 # Synergy clip video: several GB per game, kept local only
 video/
 *.mp4
@@ -6,3 +11,8 @@ video/
 .DS_Store
 __pycache__/
 *.pyc
+
+# Credentials
+.env
+.env.local
+.env*.local
