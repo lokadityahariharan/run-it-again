@@ -7,10 +7,11 @@ from pathlib import Path
 from urllib.parse import urlparse
 BASE_DIR = Path(__file__).parent
 CSV_PATHS = sorted(BASE_DIR.glob("*.csv"))
+CLIP_CSV_PATHS = sorted(BASE_DIR.rglob("Export.csv"))
 PORT = 8000
 def load_film_data() -> dict:
-		if not CSV_PATHS:
-				raise FileNotFoundError("Add CSV files next to filmquiz.py before starting the app.")
+		if not CSV_PATHS and not CLIP_CSV_PATHS:
+			raise FileNotFoundError("Add game folders containing Export.csv next to filmquiz.py before starting the app.")
 
 		def number(value: str | None) -> float:
 			try:
@@ -20,8 +21,65 @@ def load_film_data() -> dict:
 
 		teams: dict[str, dict] = {}
 		actions: set[str] = set()
-		loaded_files = 0
+		loaded_games: set[str] = set()
+
+		def team_record(team_name: str) -> dict:
+			return teams.setdefault(team_name, {"total": 0, "players": {}, "clips": []})
+
+		def add_player(team_name: str, player_name: str, action: str, count: float = 1) -> None:
+			if not player_name:
+				return
+			team = team_record(team_name)
+			player = team["players"].setdefault(player_name, {"total": 0, "counts": {}})
+			player["total"] += count
+			player["counts"][action] = player["counts"].get(action, 0) + count
+
+		# Clip-level exports are preferred because they include the game clock and
+		# media in/out points. Each folder is treated as one game.
+		seen_clip_games: set[tuple[str, str]] = set()
+		for csv_path in sorted(CLIP_CSV_PATHS, key=lambda path: (len(path.parts), str(path))):
+			with csv_path.open(newline="", encoding="utf-8-sig") as csv_file:
+				reader = csv.DictReader(csv_file)
+				rows = list(reader)
+				fields = reader.fieldnames or []
+			if not rows or not {"Team", "Player", "Play Type"}.issubset(fields):
+				continue
+			game_key = ((rows[0].get("Game") or "").strip(), (rows[0].get("Date") or "").strip())
+			if game_key in seen_clip_games:
+				continue
+			seen_clip_games.add(game_key)
+			game_name = csv_path.parent.name
+			loaded_games.add(game_name)
+			for row in rows:
+				team_name = (row.get("Team") or "").strip()
+				if not team_name:
+					continue
+				team = team_record(team_name)
+				play_types = [item.strip() for item in (row.get("Play Type") or "").split(",") if item.strip()]
+				players = [item.strip() for item in (row.get("Player") or "").split(",") if item.strip()]
+				if not play_types:
+					continue
+				for action in play_types:
+					actions.add(action)
+					for player_name in players:
+						add_player(team_name, player_name, action)
+				team["total"] += 1
+				team["clips"].append({
+					"game": game_name,
+					"player": row.get("Player", ""),
+					"action": ", ".join(play_types),
+					"clock": row.get("Clock", ""),
+					"in_point": row.get("Media In Point", ""),
+					"out_point": row.get("Media Out Point", ""),
+					"result": row.get("Result", ""),
+					"description": row.get("Synergy String", ""),
+				})
+
+		# Continue accepting the older summary exports during migration. A game
+		# with a nested Export.csv is not loaded again from a duplicate summary.
 		for csv_path in CSV_PATHS:
+			if csv_path.stem in loaded_games:
+				continue
 			with csv_path.open(newline="", encoding="utf-8-sig") as csv_file:
 				reader = csv.DictReader(csv_file)
 				rows = list(reader)
@@ -45,18 +103,17 @@ def load_film_data() -> dict:
 				total = number(row.get("Total"))
 				if total == first_team_total:
 					current_team = name
-					teams.setdefault(current_team, {"total": 0, "players": {}})
-					teams[current_team]["total"] += total
+					team_record(current_team)["total"] += total
 					continue
 				if current_team is None:
 					continue
-				team = teams[current_team]
+				team = team_record(current_team)
 				player = team["players"].setdefault(name, {"total": 0, "counts": {}})
 				player["total"] += total
 				for action, count in counts.items():
 					player["counts"][action] = player["counts"].get(action, 0) + count
-			loaded_files += 1
-		return {"actions": sorted(actions), "teams": teams, "source": f"{loaded_files} games"}
+			loaded_games.add(csv_path.stem)
+		return {"actions": sorted(actions), "teams": teams, "source": f"{len(loaded_games)} games"}
 FILM_DATA = load_film_data()
 PAGE = r"""<!doctype html>
 <html lang="en">

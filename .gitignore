@@ -1,0 +1,8 @@
+# Synergy clip video: several GB per game, kept local only
+video/
+*.mp4
+
+# OS / Python junk
+.DS_Store
+__pycache__/
+*.pyc
