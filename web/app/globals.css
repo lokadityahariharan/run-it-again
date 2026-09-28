@@ -1,0 +1,112 @@
+:root {
+	--ink: #17222d;
+	--muted: #687581;
+	--paper: #f4f1e9;
+	--panel: #fffdf8;
+	--line: #d9d4c8;
+	--accent: #c84b2f;
+	--accent-dark: #91311f;
+	--green: #237a5a;
+	--green-bg: #dceee5;
+	--red-bg: #f5ddd6;
+	--sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+	--serif: Georgia, "Times New Roman", serif;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+	margin: 0;
+	color: var(--ink);
+	background: radial-gradient(circle at 90% 0%, #e8d9c4 0, transparent 36%), var(--paper);
+	font-family: var(--serif);
+	min-height: 100vh;
+}
+button, select { font: inherit; color: inherit; }
+a { color: inherit; }
+
+.shell { max-width: 1000px; margin: 0 auto; padding: 28px 20px 64px; }
+
+/* Masthead */
+.masthead { display: flex; justify-content: space-between; align-items: end; gap: 24px; border-bottom: 2px solid var(--ink); padding-bottom: 18px; margin-bottom: 24px; }
+.brand { text-decoration: none; display: block; }
+.kicker, .meta { color: var(--accent); font: 700 12px/1.2 var(--sans); letter-spacing: .14em; text-transform: uppercase; }
+.brand .kicker { display: block; }
+.brand .title { display: block; margin-top: 8px; font-size: clamp(40px, 8vw, 76px); line-height: .9; letter-spacing: -.04em; font-weight: 700; }
+.tagline { margin: 0; color: var(--muted); font: 13px/1.4 var(--sans); text-align: right; }
+
+/* Panels and controls */
+.panel { background: var(--panel); border: 1px solid var(--line); padding: 22px; box-shadow: 5px 5px 0 #ded8ca; }
+label { display: block; margin: 0 0 7px; font: 700 11px var(--sans); letter-spacing: .1em; text-transform: uppercase; }
+select { width: 100%; border: 1px solid var(--ink); border-radius: 0; padding: 12px 10px; background: #fff; font-size: 16px; margin-bottom: 18px; }
+.button { display: inline-block; border: 1px solid var(--ink); border-radius: 0; padding: 12px 18px; cursor: pointer; background: var(--accent); color: #fff; font: 700 16px var(--serif); text-decoration: none; text-align: center; transition: transform .15s, background .15s; }
+.button:hover { background: var(--accent-dark); transform: translateY(-2px); }
+.button.secondary { background: transparent; color: var(--ink); }
+.button.secondary:hover { background: #f5e7d8; }
+.button.small { padding: 8px 12px; font: 600 13px var(--sans); }
+.button:disabled { opacity: .5; cursor: default; transform: none; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+/* Home */
+.home { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 22px; align-items: start; }
+.home form .button { width: 100%; }
+.home h2 { font-size: clamp(28px, 4vw, 44px); line-height: 1.05; margin: 10px 0 16px; }
+.home p, .home li { font: 15px/1.55 var(--sans); color: var(--ink); }
+.home ul { padding-left: 18px; margin: 0; }
+.hint { color: var(--muted); font: 13px/1.45 var(--sans); margin: 12px 0 0; }
+
+/* Quiz */
+.quiz-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.quiz-top .meta { color: var(--muted); }
+.stats { display: flex; gap: 18px; font: 13px var(--sans); color: var(--muted); }
+.stats strong { color: var(--ink); font-size: 16px; }
+.question h2 { font-size: clamp(24px, 3.6vw, 40px); line-height: 1.08; margin: 10px 0 18px; }
+.video-wrap { position: relative; background: #000; margin-bottom: 14px; aspect-ratio: 16 / 9; }
+.video-wrap video { width: 100%; height: 100%; display: block; background: #000; }
+.video-label { position: absolute; left: 10px; top: 10px; background: rgba(0, 0, 0, .6); color: #fff; font: 600 12px var(--sans); padding: 4px 8px; }
+.video-status { position: absolute; inset: auto 10px 10px auto; background: var(--accent); color: #fff; font: 700 12px var(--sans); padding: 4px 8px; letter-spacing: .08em; text-transform: uppercase; }
+.video-error { display: grid; place-items: center; height: 100%; color: #fff; font: 14px var(--sans); padding: 20px; text-align: center; }
+.video-controls { margin: -4px 0 16px; }
+
+.timer { height: 6px; background: var(--line); margin-bottom: 14px; overflow: hidden; }
+.timer span { display: block; height: 100%; background: var(--accent); transition: width .25s linear; }
+.timer.low span { background: var(--accent-dark); }
+
+.answers { display: grid; gap: 10px; }
+.answers.grid { grid-template-columns: 1fr 1fr; }
+.answers button { display: flex; gap: 10px; align-items: baseline; width: 100%; border: 1px solid var(--ink); background: #fff; padding: 14px 12px; text-align: left; font-size: 18px; cursor: pointer; }
+.answers button:hover:not(:disabled) { background: #f5e7d8; }
+.answers button:disabled { cursor: default; }
+.answers button .key { font: 700 12px var(--sans); color: var(--muted); }
+.answers button.correct { background: var(--green-bg); border-color: var(--green); color: #15543d; }
+.answers button.wrong { background: var(--red-bg); border-color: var(--accent-dark); }
+
+.feedback { margin-top: 16px; font: 15px/1.5 var(--sans); }
+.feedback .verdict { font-weight: 700; }
+.feedback .verdict.right { color: var(--green); }
+.feedback .verdict.miss { color: var(--accent-dark); }
+.feedback .synergy { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.next-row { margin-top: 16px; }
+
+/* Summary */
+.summary h2 { font-size: clamp(40px, 7vw, 72px); margin: 8px 0 4px; letter-spacing: -.03em; }
+.review { list-style: none; padding: 0; margin: 22px 0; display: grid; gap: 12px; }
+.review li { border-top: 1px solid var(--line); padding-top: 12px; font: 14px/1.5 var(--sans); }
+.review .mark { font-weight: 700; margin-right: 6px; }
+.review .mark.right { color: var(--green); }
+.review .mark.miss { color: var(--accent-dark); }
+.review .q { font-family: var(--serif); font-size: 17px; }
+.review .video-wrap { margin-top: 10px; }
+
+.empty { text-align: center; padding: 48px 22px; }
+.empty h2 { font-size: 32px; margin: 8px 0; }
+.empty p { font: 15px/1.5 var(--sans); }
+
+@media (max-width: 720px) {
+	.shell { padding: 18px 14px 48px; }
+	.masthead { display: block; }
+	.tagline { text-align: left; margin-top: 12px; }
+	.home { grid-template-columns: 1fr; }
+	.answers.grid { grid-template-columns: 1fr; }
+	.answers button { font-size: 17px; padding: 13px 12px; }
+}

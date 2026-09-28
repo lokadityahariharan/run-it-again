@@ -16,3 +16,6 @@ __pycache__/
 .env
 .env.local
 .env*.local
+
+# JS dependencies
+node_modules/

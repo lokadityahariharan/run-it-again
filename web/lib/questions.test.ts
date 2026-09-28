@@ -1,0 +1,133 @@
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { clipLabel, generateQuiz, seededRng } from "./questions";
+import type { FilmClip, GameInfo, Question } from "./types";
+
+const TEAM = "Emory University Eagles";
+const games: Record<string, GameInfo> = { g1: { id: "g1", date: "2026-02-22", opponent: TEAM, location: "home" } };
+
+let nextId = 0;
+function clip(player: string, playType: string, overrides: Partial<FilmClip> = {}): FilmClip {
+	const id = `c${++nextId}`;
+	return {
+		id, game_id: "g1", period: 2, clock: "12:34", duration_s: 20, result_raw: "Make 2 Pts", result_bucket: "make",
+		synergy_string: "", video_key: `cmu/g1/${id}.mp4`, video_uploaded: true,
+		actions: [{ seq: 1, jersey: player.length.toString(), player, play_type: playType }],
+		...overrides,
+	};
+}
+
+/** Rubin: 6 P&R BH + 2 Spot Up. Adams: 5 Spot Up + 1 Cut. Cole: 3 Post Up (under the 5-action minimum). */
+function fixture(): FilmClip[] {
+	return [
+		...Array.from({ length: 6 }, () => clip("Darren Rubin", "P&R BH")),
+		...Array.from({ length: 2 }, () => clip("Darren Rubin", "Spot Up", { result_bucket: "miss", result_raw: "Miss 3 Pts" })),
+		...Array.from({ length: 5 }, () => clip("Sam Adams", "Spot Up")),
+		clip("Sam Adams", "Cut", { result_bucket: "turnover", result_raw: "Turnover" }),
+		...Array.from({ length: 3 }, () => clip("Joe Cole", "Post Up", { duration_s: 4 })),
+	];
+}
+
+function checkWellFormed(questions: Question[]): void {
+	for (const [i, q] of questions.entries()) {
+		expect(q.choices).toContain(q.answer);
+		expect(new Set(q.choices).size).toBe(q.choices.length);
+		expect(q.choices.length).toBeGreaterThanOrEqual(2);
+		expect(q.choices.length).toBeLessThanOrEqual(4);
+		if (i > 0) expect(q.type, `question ${i} repeats the previous type`).not.toBe(questions[i - 1].type);
+	}
+	const clipIds = questions.flatMap((q) => (q.clip ? [q.clip.id] : []));
+	expect(new Set(clipIds).size).toBe(clipIds.length);
+}
+
+describe("generateQuiz", () => {
+	it("mixes roughly 70% video and 30% stat questions", () => {
+		for (let seed = 1; seed <= 20; seed++) {
+			const questions = generateQuiz(TEAM, fixture(), games, { count: 10, rng: seededRng(seed) });
+			expect(questions).toHaveLength(10);
+			expect(questions.filter((q) => q.type.startsWith("stat_")).length).toBe(3);
+			checkWellFormed(questions);
+		}
+	});
+
+	it("gets stat answers right and skips players under the minimum", () => {
+		const all = Array.from({ length: 30 }, (_, seed) => generateQuiz(TEAM, fixture(), games, { count: 15, rng: seededRng(seed) })).flat();
+		const topAction = all.filter((q) => q.type === "stat_player_top_action");
+		expect(topAction.length).toBeGreaterThan(0);
+		for (const q of topAction) {
+			if (q.prompt.includes("Rubin")) expect(q.answer).toBe("P&R BH");
+			if (q.prompt.includes("Adams")) expect(q.answer).toBe("Spot Up");
+			expect(q.prompt).not.toContain("Cole");
+		}
+		const team = all.find((q) => q.type === "stat_team_top_action");
+		expect(team?.answer).toBe("Spot Up"); // 7 Spot Up vs 6 P&R BH
+		for (const q of all.filter((q) => q.type === "stat_true_false")) {
+			const claimsTop = q.prompt.includes("P&R BH is #12 Darren Rubin") || q.prompt.includes("Spot Up is #9 Sam Adams");
+			expect(q.answer).toBe(claimsTop ? "True" : "False");
+		}
+	});
+
+	it("builds video questions with the right answers and freeze points", () => {
+		const film = fixture();
+		const all = Array.from({ length: 30 }, (_, seed) => generateQuiz(TEAM, film, games, { count: 10, rng: seededRng(seed) })).flat();
+		const clips = new Map(film.map((c) => [c.video_key, c]));
+		for (const q of all.filter((q) => q.clip)) {
+			const source = clips.get(q.clip!.videoKey)!;
+			const lead = source.actions[0];
+			if (q.type === "name_play_type" || q.type === "predict_action") expect(q.answer).toBe(lead.play_type);
+			if (q.type === "name_player") expect(q.answer).toBe(`#${lead.jersey} ${lead.player}`);
+			if (q.type === "predict_action") {
+				expect(q.clip!.pause).toEqual({ fraction: 0.3, min: 2 });
+				expect(source.duration_s).toBeGreaterThanOrEqual(6);
+			}
+			else expect(q.clip!.pause).toBeNull();
+		}
+	});
+
+	it("falls back to stat questions when no video is uploaded", () => {
+		const clips = fixture().map((c) => ({ ...c, video_uploaded: false }));
+		const questions = generateQuiz(TEAM, clips, games, { count: 10, rng: seededRng(3) });
+		expect(questions.length).toBeGreaterThan(0);
+		expect(questions.every((q) => q.clip === null && q.evidence === null)).toBe(true);
+	});
+
+	it("never asks how a possession ends", () => {
+		const all = Array.from({ length: 30 }, (_, seed) => generateQuiz(TEAM, fixture(), games, { count: 15, rng: seededRng(seed) })).flat();
+		for (const q of all) expect(q.choices.join(" ")).not.toMatch(/Made shot|Missed shot|Fouled/);
+		for (const q of all) expect(q.detail).not.toMatch(/made|missed|hit the|turned|line|foul/i);
+	});
+
+	it("returns fewer questions rather than repeating when film runs out", () => {
+		const questions = generateQuiz(TEAM, fixture().slice(0, 2), games, { count: 15, rng: seededRng(1) });
+		expect(questions.length).toBeLessThan(15);
+		checkWellFormed(questions);
+	});
+
+	it("labels clips with date, half, and clock", () => {
+		expect(clipLabel(clip("A", "Cut", { period: 2, clock: "12:34" }), games.g1)).toBe("Feb 22 · 2nd half 12:34");
+		expect(clipLabel(clip("A", "Cut", { period: 3, clock: null }), games.g1)).toBe("Feb 22 · OT");
+	});
+});
+
+const clipsJson = resolve(__dirname, "../../data/clips.json");
+
+describe.skipIf(!existsSync(clipsJson))("generateQuiz on real Emory film", () => {
+	type RawClip = FilmClip & { offense_team: string; quizzable: boolean };
+	const data = existsSync(clipsJson) ? JSON.parse(readFileSync(clipsJson, "utf8")) : { games: [], clips: [] };
+	const emoryGames: GameInfo[] = data.games.filter((g: GameInfo) => g.opponent === TEAM);
+	const ids = new Set(emoryGames.map((g) => g.id));
+	const clips: FilmClip[] = data.clips
+		.filter((c: RawClip) => ids.has(c.game_id) && c.offense_team === TEAM && c.quizzable)
+		.map((c: RawClip) => ({ ...c, video_uploaded: true }));
+
+	it("produces full, well-formed quizzes", () => {
+		expect(clips.length).toBe(183);
+		for (let seed = 1; seed <= 50; seed++) {
+			const questions = generateQuiz(TEAM, clips, Object.fromEntries(emoryGames.map((g) => [g.id, g])), { count: 15, rng: seededRng(seed) });
+			expect(questions).toHaveLength(15);
+			checkWellFormed(questions);
+			for (const q of questions) expect(q.prompt).not.toMatch(/Carnegie|Tartans/);
+		}
+	});
+});

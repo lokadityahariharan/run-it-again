@@ -72,7 +72,7 @@ Synergy clip exports, one folder per game, dropped in unchanged:
 5. **Clips with a blank `Play Type`:**
    - `Non Possession` (≈1,280) and `No Play Type` (≈310) are stored but excluded from quizzes.
    - The ≈12 blank-type clips whose Synergy String shows a real play type are recovered from the string.
-6. **Result buckets**, used by "predict the result" questions:
+6. **Result buckets**, stored for future stats. Quizzes do **not** ask how possessions end (§5.1):
 
    | Bucket | Raw `Result` values |
    |---|---|
@@ -122,11 +122,11 @@ Questions are generated when a quiz starts, from the selected team's quizzable c
 |---|---|---|---|
 | Name the play type | Plays in full | "What play type is this?" | Primary action's `play_type` |
 | Name the player | Plays in full | "Who's the primary player?" | Primary action's `player_name` |
-| Predict the result | Pauses **2.5 s before the end** | "What happens?" (Make / Miss / Turnover / Fouled) | `result_bucket` |
 | Predict the action | Pauses at **30% of the clip, at least 2 s in** | "What are they running?" | Primary action's `play_type` |
 
 - The pause points are rules, not hand-picked: Synergy doesn't record when the decision happens. The offsets are tuning parameters to adjust after playtesting.
 - Prediction questions resume playback after the player answers.
+- **No outcome questions.** Quizzes cover play types, personnel, and tendencies, never whether a possession ended in a make, miss, or turnover (coach decision, 2026-09-28). Feedback names only the player and play type, not the result.
 
 ### 5.2 Stat and tendency questions
 These are the four modes in today's `filmquiz.py`. They now use the corrected player ↔ play-type pairs.
@@ -184,7 +184,7 @@ Also on the dashboard: set the upcoming opponent, and turn self-scout on or off.
 
 ## 10. Milestones
 
-1. **M1 — Shareable solo demo**
+1. **M1 — Shareable solo demo** *(built and running locally 2026-09-28; next step: deploy to Vercel)*
    - Ingest with Synergy String parsing.
    - Supabase schema.
    - Next.js solo quiz with the full question mix (§5).
