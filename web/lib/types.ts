@@ -58,3 +58,21 @@ export interface Question {
 	clip: ClipRef | null; // watched before answering
 	evidence: ClipRef | null; // offered after answering a stat question
 }
+
+/** What the browser sees before answering: no answer, detail, or evidence. */
+export interface PublicQuestion {
+	type: QuestionType;
+	prompt: string;
+	choices: string[];
+	clip: ClipRef | null;
+}
+
+/** What the server sends back once a question is answered (or times out). */
+export interface Reveal {
+	correct: boolean;
+	answer: string;
+	detail: string;
+	evidence: ClipRef | null;
+}
+
+export const ANSWER_SECONDS = 20;

@@ -24,6 +24,13 @@ Built for Carnegie Mellon first, but designed so other programs can use it later
 ### Question mix
 Each quiz mixes video questions (§5.1) and stat/tendency questions (§5.2). After a stat question is answered, one or more supporting clips are shown as evidence.
 
+### Home screen
+Every player sees two paths side by side:
+- **Watch on your own** (Edpuzzle-style solo quiz).
+- **Join live** (Kahoot-style): type the 4-digit session number shown on the projector, or tap a running session. This path is always shown. Guests are asked to sign in first, because live results are tracked by name.
+
+Coaches also see a strip with **Host a live session** and **Results**.
+
 ### Solo quiz
 1. Pick a team (defaults to the upcoming opponent) → Start.
 2. For each question: the clip plays (or pauses at a set point for prediction questions), the answer choices appear, and the timer runs.
@@ -35,6 +42,9 @@ Each quiz mixes video questions (§5.1) and stat/tendency questions (§5.2). Aft
 2. **The projector** shows the clip and question. **Phones** show only the answer buttons and timer.
 3. **After each question, the projector shows** the correct answer, a replay of the clip, and an **anonymous answer split** (e.g. "60% P&R BH · 40% Handoff"). No names.
 4. Each phone shows only that player's own result. **There is no public leaderboard.**
+   - Players reach the session from the home page or at `<site>/live`. Opening it joins them automatically.
+   - The projector drives the pace. Answers open when the clip freezes or ends, and the answer is revealed when the 20 s timer ends or everyone has answered. Enter, space, →, or a presentation clicker advances.
+   - The session state lives in the database. Supabase Realtime only tells phones "something changed" and they re-fetch, with polling every 3–4 s as a backup. A spoofed realtime message can't change anything.
 5. The coach sees named results in the dashboard afterward.
 
 ### Timing and scoring
@@ -148,12 +158,25 @@ To avoid trivia from small samples, a player needs **≥ 5 tagged actions** befo
   - a **coach code**, which also opens the host screen, dashboard, and settings.
 - On first visit, a user enters the code, then picks their name from the member list (coaches manage that list) or adds it. The device remembers the choice.
 - Known limitation: anyone with the code can pick any name. That's acceptable for this use case. Google sign-in is a possible later upgrade.
+- **How it's implemented:**
+  - Codes are created with `python3 ingest/publish.py codes` and changed from the coach dashboard.
+  - Sign-in sets an HMAC-signed, httpOnly cookie (`SESSION_SECRET`) that lasts 180 days. Removing a member signs them out everywhere.
+  - Members, codes, attempts, answers, and live sessions are readable only by the Next.js server (secret key). Row-level security blocks the publishable key.
+  - Answers are checked on the server for solo and live quizzes alike. The browser never receives answers ahead of time, so saved scores can be trusted.
+  - Guests can still play solo quizzes; their scores aren't tied to anyone.
 
 ## 7. Coach dashboard
 
-1. **Per-player scores:** who took which quiz and when, and their score.
-2. **Weak spots by tendency:** the facts the team misses most, per opponent (e.g. "38% know #4 is their P&R ball handler"), each with a link to its clips.
-3. **Player trends:** each player's accuracy over the season and by opponent.
+Tabs: **Players · All quizzes · Live sessions · Host live**. Built in M2/M3:
+- **Players:** each player's quiz count, solo accuracy, live accuracy, and last quiz. Click a name to open their page, which shows accuracy per opponent and every quiz they've taken, split into solo (Edpuzzle-style) and live (Kahoot-style).
+- **All quizzes:** every quiz, filterable by player, opponent, and style, 50 per page. A quiz opened but never answered isn't listed.
+- **Live sessions:** every session, with a results grid per session (each player × each question: right, wrong with their pick, or no answer) and the percentage correct per question.
+- **Accuracy rules:** live counts unanswered questions as misses. An unfinished solo quiz is judged on the questions answered so far.
+
+Still to come (M4):
+
+1. **Weak spots by tendency:** the facts the team misses most, per opponent (e.g. "38% know #4 is their P&R ball handler"), each with a link to its clips.
+2. **Player trends over time:** each player's accuracy across the season. Accuracy by opponent is already on the player page.
 
 Also on the dashboard: set the upcoming opponent, and turn self-scout on or off.
 
@@ -184,13 +207,13 @@ Also on the dashboard: set the upcoming opponent, and turn self-scout on or off.
 
 ## 10. Milestones
 
-1. **M1 — Shareable solo demo** *(built and running locally 2026-09-28; next step: deploy to Vercel)*
+1. **M1 — Shareable solo demo** *(done 2026-09-28: deployed on Vercel, Emory clips on R2, verified on phone)*
    - Ingest with Synergy String parsing.
    - Supabase schema.
    - Next.js solo quiz with the full question mix (§5).
    - One opponent's clips uploaded.
    - A public demo link. No accounts: attempts are anonymous and not tracked.
-2. **M2 — Teams and results:** orgs, team codes, members, saved attempts, and a basic per-player scores view.
+2. *(M2 and M3 built 2026-09-28; pending database upgrade and deploy)* **M2 — Teams and results:** orgs, team codes, members, saved attempts, and a basic per-player scores view.
 3. **M3 — Live sessions:** host screen, phone join, anonymous answer split, private per-player results.
 4. **M4 — Coach insights:** weak spots by tendency, player trends, self-scout toggle, upcoming-opponent setting.
 5. **M5 — Multiple programs:** onboarding a second school, uploading its own Synergy exports, and a data isolation review.

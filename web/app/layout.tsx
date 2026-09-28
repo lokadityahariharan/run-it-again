@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
+import { signOut } from "@/app/actions";
+import { getSession } from "@/lib/auth";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -9,7 +11,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#f4f1e9" };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+	const session = await getSession();
 	return (
 		<html lang="en">
 			<body>
@@ -19,7 +22,22 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
 							<span className="kicker">Film room quiz</span>
 							<span className="title">Run It Again</span>
 						</Link>
-						<p className="tagline">Study the opponent.<br /><strong>Know their next move.</strong></p>
+						<div className="account">
+							{session ? (
+								<>
+									<span>
+										Signed in as <strong>{session.name}</strong>
+										{session.role === "coach" && " (coach)"}
+									</span>
+									<span className="row">
+										{session.role === "coach" && <Link href="/coach">Dashboard</Link>}
+										<form action={signOut}><button className="link-button" type="submit">Sign out</button></form>
+									</span>
+								</>
+							) : (
+								<Link className="button secondary small" href="/join">Sign in with team code</Link>
+							)}
+						</div>
 					</header>
 					{children}
 				</main>

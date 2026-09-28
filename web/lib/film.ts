@@ -1,10 +1,12 @@
 import "server-only";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { AwsClient } from "aws4fetch";
-import type { ClipRef, FilmClip, GameInfo, Question } from "./types";
+import { env, publicDb as db } from "./db";
+import type { ClipRef, FilmClip, GameInfo } from "./types";
 
 const PAGE = 1000; // PostgREST's default row cap per request
-const URL_TTL_SECONDS = 2 * 60 * 60;
+// Links are signed as of the start of the hour, so every request in that hour
+// gets the same URL (stable <video> src, browser caching) and it's valid 2–3 hours.
+const URL_TTL_SECONDS = 3 * 60 * 60;
 
 export interface Org {
 	id: string;
@@ -20,19 +22,6 @@ export interface TeamSummary {
 	videoClips: number;
 }
 
-function env(name: string): string {
-	const value = process.env[name];
-	if (!value) throw new Error(`Missing ${name}. Add it to .env.local (see .env.example).`);
-	return value;
-}
-
-let client: SupabaseClient | null = null;
-function db(): SupabaseClient {
-	// The publishable key is enough: film tables are public-read under row-level security.
-	client ??= createClient(env("NEXT_PUBLIC_SUPABASE_URL"), env("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"), { auth: { persistSession: false } });
-	return client;
-}
-
 /** Fetch every row of a query, a page at a time. */
 async function all<T>(query: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
 	const rows: T[] = [];
@@ -44,8 +33,9 @@ async function all<T>(query: (from: number, to: number) => PromiseLike<{ data: T
 	}
 }
 
-export async function getOrg(): Promise<Org> {
-	const id = process.env.ORG_ID ?? "cmu";
+/** The signed-in member's program, or the default one for guests (ORG_ID, else "cmu"). */
+export async function getOrg(orgId?: string): Promise<Org> {
+	const id = orgId ?? process.env.ORG_ID ?? "cmu";
 	const { data, error } = await db().from("orgs").select("id, name, home_team, self_scout_enabled, upcoming_opponent").eq("id", id).single();
 	if (error || !data) throw new Error(`Org ${id} not found in Supabase. Did you run ingest/publish.py db?`);
 	return data;
@@ -91,15 +81,17 @@ export async function getTeamFilm(org: Org, team: string): Promise<{ clips: Film
 let r2: AwsClient | null = null;
 
 /** A time-limited GET URL for a clip in the private R2 bucket. */
-async function signedUrl(key: string): Promise<string> {
+export async function signedUrl(key: string): Promise<string> {
 	r2 ??= new AwsClient({ accessKeyId: env("R2_ACCESS_KEY_ID"), secretAccessKey: env("R2_SECRET_ACCESS_KEY"), service: "s3", region: "auto" });
 	const url = new URL(`https://${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com/${env("R2_BUCKET")}/${key}`);
 	url.searchParams.set("X-Amz-Expires", String(URL_TTL_SECONDS));
-	const signed = await r2.sign(new Request(url), { aws: { signQuery: true } });
+	const hour = new Date();
+	hour.setUTCMinutes(0, 0, 0);
+	const datetime = hour.toISOString().replace(/[:-]|\.\d{3}/g, ""); // 20260928T170000Z
+	const signed = await r2.sign(new Request(url), { aws: { signQuery: true, datetime } });
 	return signed.url;
 }
 
-export async function withSignedUrls(questions: Question[]): Promise<Question[]> {
-	const sign = async (ref: ClipRef | null) => (ref ? { ...ref, url: await signedUrl(ref.videoKey) } : null);
-	return Promise.all(questions.map(async (q) => ({ ...q, clip: await sign(q.clip), evidence: await sign(q.evidence) })));
+export async function signClip(ref: ClipRef | null): Promise<ClipRef | null> {
+	return ref ? { ...ref, url: await signedUrl(ref.videoKey) } : null;
 }

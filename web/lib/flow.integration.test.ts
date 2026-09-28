@@ -1,0 +1,143 @@
+/**
+ * End-to-end checks against the real Supabase project (schema.sql must be applied).
+ * Everything runs inside a throwaway org that's deleted afterwards.
+ * Skipped when SUPABASE_SECRET_KEY isn't available.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { answerSolo, createSoloAttempt, QuizError } from "./attempts";
+import { adminDb, publicDb } from "./db";
+import { advance, createLiveSession, hostView, joinSession, listActiveSessions, playerView, submitLiveAnswer } from "./live";
+import { accuracy, listAttempts, liveSessionResults } from "./results";
+import { generateCode, type Session } from "./session";
+import type { ClipRef, Question } from "./types";
+
+const enabled = Boolean(process.env.SUPABASE_SECRET_KEY && process.env.NEXT_PUBLIC_SUPABASE_URL);
+const orgId = `test-${randomUUID().slice(0, 8)}`;
+const sign = async (ref: ClipRef | null) => (ref ? { ...ref, url: "signed" } : null);
+
+describe.skipIf(!enabled)("solo and live flows (real database)", () => {
+	const db = enabled ? adminDb() : (null as never);
+	let coach: Session, p1: Session, p2: Session;
+	let questions: Question[];
+
+	beforeAll(async () => {
+		const { error: orgError } = await db.from("orgs").insert({ id: orgId, name: "Test", home_team: "Test Home", home_code: "TST" });
+		if (orgError) throw new Error(`Couldn't create test org (is schema.sql applied?): ${orgError.message}`);
+		await db.from("org_codes").insert({ org_id: orgId, player_code: generateCode(8), coach_code: generateCode(8) });
+		const { data: members, error } = await db.from("members").insert([
+			{ org_id: orgId, display_name: "Coach", role: "coach" },
+			{ org_id: orgId, display_name: "P One", role: "player" },
+			{ org_id: orgId, display_name: "P Two", role: "player" },
+		]).select("id, display_name, role");
+		if (error) throw error;
+		const as = (name: string): Session => {
+			const m = members!.find((x) => x.display_name === name)!;
+			return { memberId: m.id, orgId, name, role: m.role, issuedAt: Date.now() };
+		};
+		[coach, p1, p2] = [as("Coach"), as("P One"), as("P Two")];
+		const { data: clip } = await db.from("clips").select("id, video_key").limit(1).single();
+		questions = [
+			{ type: "name_play_type", prompt: "What play type is this?", choices: ["A", "B", "C", "D"], answer: "A", detail: "d0", factKey: "f0", clip: { id: clip!.id, videoKey: clip!.video_key, label: "", pause: null }, evidence: null },
+			{ type: "stat_true_false", prompt: "True or false?", choices: ["True", "False"], answer: "True", detail: "d1", factKey: "f1", clip: null, evidence: null },
+		];
+	});
+
+	afterAll(async () => {
+		if (enabled) await db.from("orgs").delete().eq("id", orgId); // cascades to everything above
+	});
+
+	it("keeps member data and scoring away from the public key", async () => {
+		const { data } = await publicDb().from("members").select("id").eq("org_id", orgId);
+		expect(data).toEqual([]);
+		const { data: codes } = await publicDb().from("org_codes").select("*").eq("org_id", orgId);
+		expect(codes).toEqual([]);
+		const { error } = await publicDb().rpc("record_answer", { p_attempt: randomUUID(), p_idx: 0, p_type: "x", p_fact: "x", p_clip: null, p_chosen: "A", p_correct_answer: "A", p_ms: 0 });
+		expect(error).not.toBeNull();
+	});
+
+	it("scores a solo quiz on the server", async () => {
+		const attemptId = await createSoloAttempt(db, { orgId, memberId: p1.memberId, team: "Opp", questions });
+		const first = await answerSolo(db, { attemptId, index: 0, choice: "A", ms: 1200, memberId: p1.memberId });
+		expect(first.reveal).toMatchObject({ correct: true, answer: "A", detail: "d0" });
+		// A second answer to the same question doesn't change anything.
+		expect((await answerSolo(db, { attemptId, index: 0, choice: "B", ms: 10, memberId: p1.memberId })).reveal.correct).toBe(true);
+		await expect(answerSolo(db, { attemptId, index: 1, choice: "True", ms: 1, memberId: p2.memberId })).rejects.toBeInstanceOf(QuizError);
+		await expect(answerSolo(db, { attemptId, index: 1, choice: "Maybe", ms: 1, memberId: p1.memberId })).rejects.toBeInstanceOf(QuizError);
+		expect((await answerSolo(db, { attemptId, index: 1, choice: null, ms: null, memberId: p1.memberId })).reveal.correct).toBe(false);
+		const { data } = await db.from("quiz_attempts").select("score, finished_at").eq("id", attemptId).single();
+		expect(data!.score).toBe(1);
+		expect(data!.finished_at).not.toBeNull();
+	});
+
+	it("runs a live session end to end", async () => {
+		const id = await createLiveSession(db, { orgId, hostId: coach.memberId, team: "Opp", questions });
+		expect((await listActiveSessions(db, orgId)).map((s) => s.id)).toContain(id);
+
+		const a1 = await joinSession(db, { id, session: p1 });
+		expect(await joinSession(db, { id, session: p1 })).toBe(a1); // idempotent
+		await joinSession(db, { id, session: p2 });
+
+		expect((await submitLiveAnswer(db, { id, session: p1, index: 0, choice: "A" })).accepted).toBe(false); // not open yet
+		expect(await advance(db, { id, orgId, action: "start", expected: { status: "lobby", question: 0 } })).toBe(true);
+		expect(await advance(db, { id, orgId, action: "start", expected: { status: "lobby", question: 0 } })).toBe(false); // stale double-click
+		expect((await hostView(db, { id, orgId, sign })).status).toBe("watching");
+		expect((await playerView(db, { id, session: p1 })).question?.choices).toEqual([]); // phones wait for the clip
+
+		expect(await advance(db, { id, orgId, action: "open", expected: { status: "watching", question: 0 } })).toBe(true);
+		expect(await submitLiveAnswer(db, { id, session: p1, index: 0, choice: "A" })).toEqual({ accepted: true, answered: 1 });
+		expect(await submitLiveAnswer(db, { id, session: p2, index: 0, choice: "B" })).toEqual({ accepted: true, answered: 2 });
+		expect((await submitLiveAnswer(db, { id, session: p1, index: 0, choice: "B" })).accepted).toBe(false); // already locked in
+		const answering = await hostView(db, { id, orgId, sign });
+		expect(answering).toMatchObject({ participants: 2, answered: 2, reveal: null });
+		expect(answering.msLeft).toBeGreaterThan(15000);
+		expect(answering.question?.clip?.url).toBe("signed");
+		expect((await playerView(db, { id, session: p2 })).reveal).toBeNull(); // no peeking before the reveal
+
+		expect(await advance(db, { id, orgId, action: "reveal", expected: { status: "answering", question: 0 } })).toBe(true);
+		expect((await hostView(db, { id, orgId, sign })).reveal).toMatchObject({ answer: "A", noAnswer: 0, split: [{ choice: "A", count: 1 }, { choice: "B", count: 1 }, { choice: "C", count: 0 }, { choice: "D", count: 0 }] });
+		expect((await playerView(db, { id, session: p1 })).reveal).toMatchObject({ correct: true, answer: "A" });
+		expect((await playerView(db, { id, session: p2 })).reveal).toMatchObject({ correct: false, answer: "A" });
+
+		expect(await advance(db, { id, orgId, action: "next", expected: { status: "reveal", question: 0 } })).toBe(true);
+		expect((await hostView(db, { id, orgId, sign })).status).toBe("answering"); // stat question: no clip phase
+		await submitLiveAnswer(db, { id, session: p1, index: 1, choice: "True" });
+		await advance(db, { id, orgId, action: "reveal", expected: { status: "answering", question: 1 } });
+		expect(await advance(db, { id, orgId, action: "next", expected: { status: "reveal", question: 1 } })).toBe(true);
+
+		expect((await playerView(db, { id, session: p1 })).final).toEqual({ score: 2, total: 2 });
+		expect((await playerView(db, { id, session: p2 })).final).toEqual({ score: 0, total: 2 });
+		expect((await hostView(db, { id, orgId, sign })).summary).toEqual({ averagePercent: 50, questions: [{ prompt: "What play type is this?", percentCorrect: 50 }, { prompt: "True or false?", percentCorrect: 50 }] });
+		expect((await listActiveSessions(db, orgId)).map((s) => s.id)).not.toContain(id);
+		const { data: attempts } = await db.from("quiz_attempts").select("finished_at").eq("live_session_id", id);
+		expect(attempts!.every((a) => a.finished_at)).toBe(true);
+
+		// Coach view: every player's answer to every question, by name.
+		const results = await liveSessionResults(db, orgId, id);
+		expect(results?.players).toEqual([
+			{ name: "P One", score: 2, total: 2, answers: [{ chosen: "A", correct: true }, { chosen: "True", correct: true }] },
+			{ name: "P Two", score: 0, total: 2, answers: [{ chosen: "B", correct: false }, null] },
+		]);
+		expect(await liveSessionResults(db, "cmu", id)).toBeNull(); // other orgs can't see it
+	});
+
+	it("lists every quiz with answers for the coach", async () => {
+		const opened = await createSoloAttempt(db, { orgId, memberId: p2.memberId, team: "Opp", questions }); // opened, never answered
+		const { rows, count } = await listAttempts(db, orgId, {});
+		expect(rows.map((r) => r.id)).not.toContain(opened);
+		expect(count).toBe(rows.length);
+		const p1Solo = rows.filter((r) => r.memberId === p1.memberId && r.mode === "solo");
+		expect(p1Solo).toHaveLength(1);
+		expect(p1Solo[0]).toMatchObject({ name: "P One", score: 1, total: 2, answered: 2, finished: true });
+		const p2Live = (await listAttempts(db, orgId, { memberId: p2.memberId, mode: "live" })).rows;
+		expect(p2Live.every((r) => r.mode === "live" && r.memberId === p2.memberId)).toBe(true);
+		// Live accuracy counts unanswered questions as misses: P Two answered 1 of 2, got 0 right.
+		expect(accuracy(p2Live)).toBe(0);
+		expect(accuracy([{ mode: "solo", score: 3, total: 10, answered: 4 }])).toBe(75); // unfinished solo: 3 of 4 answered
+	});
+
+	it("won't show one org's session to another org", async () => {
+		const id = await createLiveSession(db, { orgId, hostId: coach.memberId, team: "Opp", questions });
+		await expect(playerView(db, { id, session: { ...p1, orgId: "cmu" } })).rejects.toBeInstanceOf(QuizError);
+	});
+});

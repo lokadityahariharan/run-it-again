@@ -4,6 +4,8 @@ Usage:
 	python3 ingest/publish.py db                      # upsert orgs, games, clips, actions
 	python3 ingest/publish.py video --team Emory      # upload that opponent's clips to R2
 	python3 ingest/publish.py video --team Emory --dry-run
+	python3 ingest/publish.py codes                   # show (or create) the team's sign-in codes
+	python3 ingest/publish.py codes --rotate          # replace both codes
 
 Reads credentials from .env.local in the repo (see .env.example). Uploads are
 resumable: clips already in the bucket with the same size are skipped.
@@ -14,6 +16,7 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 import sys
 import urllib.error
 import urllib.parse
@@ -49,7 +52,7 @@ def require_env(*names: str) -> list[str]:
 
 # Supabase (PostgREST) --------------------------------------------------------------
 
-def supabase_request(method: str, path: str, body: object = None, prefer: str = "return=minimal") -> None:
+def supabase_request(method: str, path: str, body: object = None, prefer: str = "return=minimal") -> object:
 	url, key = require_env("SUPABASE_URL", "SUPABASE_SECRET_KEY")
 	headers = {"apikey": key, "Content-Type": "application/json", "Prefer": prefer}
 	if not key.startswith("sb_"):
@@ -57,7 +60,8 @@ def supabase_request(method: str, path: str, body: object = None, prefer: str = 
 	data = json.dumps(body).encode() if body is not None else None
 	request = urllib.request.Request(f"{url.rstrip('/')}/rest/v1/{path}", data=data, method=method, headers=headers)
 	try:
-		urllib.request.urlopen(request, timeout=60).read()
+		text = urllib.request.urlopen(request, timeout=60).read()
+		return json.loads(text) if text else None
 	except urllib.error.HTTPError as error:
 		sys.exit(f"error: Supabase {method} {path.split('?')[0]} failed ({error.code}): {error.read().decode(errors='replace')[:500]}")
 
@@ -89,6 +93,29 @@ def publish_db(data: dict, dry_run: bool) -> None:
 		supabase_request("DELETE", f"clip_actions?{id_filter('clip_id', clip_ids[start:start + BATCH])}")
 	upsert("clip_actions", actions, "clip_id,seq")
 	print("done")
+
+
+# Sign-in codes --------------------------------------------------------------------
+
+# No 0/O/1/I/L so codes survive being read off a projector (same alphabet as web/lib/session.ts).
+CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+
+def new_code() -> str:
+	return "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
+
+
+def publish_codes(data: dict, rotate: bool) -> None:
+	org_id = data["org"]["id"]
+	rows = supabase_request("GET", f"org_codes?org_id=eq.{org_id}&select=player_code,coach_code", prefer="")
+	if rows and not rotate:
+		codes = rows[0]
+	else:
+		codes = {"player_code": new_code(), "coach_code": new_code()}
+		upsert("org_codes", [{"org_id": org_id, **codes}], "org_id")
+		print("created new codes" if not rows else "rotated codes")
+	print(f"player code: {codes['player_code']}   (share with players)")
+	print(f"coach code:  {codes['coach_code']}   (staff only: unlocks the dashboard and hosting)")
 
 
 # R2 (S3 API, Signature V4) --------------------------------------------------------
@@ -193,6 +220,8 @@ def main() -> None:
 	video.add_argument("--team", required=True, help="part of the opponent's name, e.g. Emory")
 	video.add_argument("--include-home", action="store_true", help="also upload our own possessions from those games (self-scout)")
 	video.add_argument("--workers", type=int, default=4)
+	codes = commands.add_parser("codes", help="show or create the team's sign-in codes")
+	codes.add_argument("--rotate", action="store_true", help="replace both codes")
 	for command in (db, video):
 		command.add_argument("--dry-run", action="store_true", help="show what would be published without sending anything")
 	args = parser.parse_args()
@@ -200,6 +229,8 @@ def main() -> None:
 	data = json.loads(args.data.read_text(encoding="utf-8"))
 	if args.command == "db":
 		publish_db(data, args.dry_run)
+	elif args.command == "codes":
+		publish_codes(data, args.rotate)
 	else:
 		film_dir = (args.film_dir or Path(os.environ.get("FILM_DIR", REPO_DIR))).resolve()
 		publish_video(data, film_dir, args.team, args.include_home, args.dry_run, args.workers)

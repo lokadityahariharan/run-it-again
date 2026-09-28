@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getOrg, getTeamFilm, withSignedUrls } from "@/lib/film";
+import { createSoloAttempt } from "@/lib/attempts";
+import { getSession } from "@/lib/auth";
+import { adminDb } from "@/lib/db";
+import { getOrg, getTeamFilm, signClip } from "@/lib/film";
+import { toPublic } from "@/lib/grading";
 import { generateQuiz } from "@/lib/questions";
 import Quiz from "./Quiz";
 
@@ -12,9 +16,10 @@ export default async function QuizPage({ searchParams }: PageProps<"/quiz">) {
 	if (!team) redirect("/");
 	const count = COUNTS.includes(Number(params.count)) ? Number(params.count) : 10;
 
-	const org = await getOrg();
+	const session = await getSession(); // guests can play; only signed-in scores are tracked
+	const org = await getOrg(session?.orgId);
 	const { clips, games } = await getTeamFilm(org, team);
-	const questions = await withSignedUrls(generateQuiz(team, clips, games, { count }));
+	const questions = generateQuiz(team, clips, games, { count });
 
 	if (!questions.length) {
 		return (
@@ -26,6 +31,11 @@ export default async function QuizPage({ searchParams }: PageProps<"/quiz">) {
 			</section>
 		);
 	}
+
+	// Answers stay on the server; the browser gets questions and signed clip links only.
+	const attemptId = await createSoloAttempt(adminDb(), { orgId: org.id, memberId: session?.memberId ?? null, team, questions });
+	const publicQuestions = await Promise.all(questions.map(async (q) => toPublic(q, await signClip(q.clip))));
+
 	// "Run it again" navigates with a new `r`, so the key remounts the quiz with fresh state.
-	return <Quiz key={String(params.r ?? "")} team={team} count={count} questions={questions} />;
+	return <Quiz key={attemptId} attemptId={attemptId} team={team} count={count} questions={publicQuestions} signedIn={Boolean(session)} />;
 }

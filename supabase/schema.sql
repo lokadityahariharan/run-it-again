@@ -5,7 +5,8 @@
 --   * Film tables (orgs, games, clips, clip_actions) are readable by anyone with the
 --     site's public key, so the M1 demo works without accounts.
 --   * org_codes and the M2+ tables have row-level security on and no public policies:
---     only the server (service role key) can touch them until accounts exist.
+--     only the Next.js server (service role / secret key) reads or writes them. Players
+--     sign in with a team code; the server checks it and issues a signed cookie.
 --   * ingest/publish.py writes with the service role key, which bypasses RLS.
 
 -- Film data ------------------------------------------------------------------
@@ -92,9 +93,10 @@ create table if not exists live_sessions (
 	host_member_id uuid references members on delete set null,
 	team text not null,
 	join_code text not null,
-	status text not null default 'lobby' check (status in ('lobby', 'question', 'reveal', 'finished')),
+	status text not null default 'lobby' check (status in ('lobby', 'watching', 'answering', 'reveal', 'finished')),
 	current_question int not null default 0,
-	questions jsonb not null default '[]',
+	questions jsonb not null default '[]',      -- full questions incl. answers; never sent to players as-is
+	phase_started_at timestamptz,               -- when the current status began (drives the answer timer)
 	created_at timestamptz not null default now()
 );
 
@@ -108,13 +110,16 @@ create table if not exists quiz_attempts (
 	started_at timestamptz not null default now(),
 	finished_at timestamptz,
 	score int,
-	total int not null
+	total int not null,
+	questions jsonb not null default '[]'     -- solo only: full questions incl. answers, checked server-side
 );
+create unique index if not exists quiz_attempts_live_member on quiz_attempts (live_session_id, member_id) where live_session_id is not null;
+create index if not exists quiz_attempts_org_started on quiz_attempts (org_id, started_at desc);
 
 create table if not exists answers (
 	attempt_id uuid not null references quiz_attempts on delete cascade,
 	question_idx int not null,
-	question_type text not null,       -- 'name_play_type' | 'name_player' | 'predict_result' | 'predict_action' | 'stat_*'
+	question_type text not null,       -- 'name_play_type' | 'name_player' | 'predict_action' | 'stat_*'
 	fact_key text not null,            -- tendency tested, e.g. 'player:Darren Rubin:top_action'
 	clip_id text references clips on delete set null,
 	chosen text,                       -- null = timed out
@@ -124,6 +129,40 @@ create table if not exists answers (
 	primary key (attempt_id, question_idx)
 );
 create index if not exists answers_fact on answers (fact_key);
+
+-- Upgrades for databases created before M2 (no-ops on a fresh install) -------------
+
+alter table quiz_attempts add column if not exists questions jsonb not null default '[]';
+alter table live_sessions add column if not exists phase_started_at timestamptz;
+alter table live_sessions drop constraint if exists live_sessions_status_check;
+alter table live_sessions add constraint live_sessions_status_check check (status in ('lobby', 'watching', 'answering', 'reveal', 'finished'));
+
+-- Record one answer and refresh the attempt's score atomically. Raises
+-- unique_violation (23505) if that question was already answered.
+create or replace function record_answer(
+	p_attempt uuid, p_idx int, p_type text, p_fact text, p_clip text,
+	p_chosen text, p_correct_answer text, p_ms int
+) returns boolean
+language plpgsql
+set search_path = public
+as $$
+declare
+	v_correct boolean := p_chosen is not null and p_chosen = p_correct_answer;
+begin
+	insert into answers (attempt_id, question_idx, question_type, fact_key, clip_id, chosen, correct_answer, is_correct, answered_ms)
+	values (p_attempt, p_idx, p_type, p_fact, p_clip, p_chosen, p_correct_answer, v_correct, p_ms);
+	update quiz_attempts a
+	set score = (select count(*) from answers where attempt_id = p_attempt and is_correct),
+		finished_at = case
+			when a.mode = 'solo' and (select count(*) from answers where attempt_id = p_attempt) >= a.total then now()
+			else a.finished_at
+		end
+	where a.id = p_attempt;
+	return v_correct;
+end;
+$$;
+-- Only the server (service role) may call it.
+revoke execute on function record_answer(uuid, int, text, text, text, text, text, int) from public, anon, authenticated;
 
 -- Row-level security -------------------------------------------------------------
 
