@@ -53,3 +53,12 @@ export function normalizeCode(input: string): string {
 export function normalizeName(input: string): string {
 	return input.trim().replace(/\s+/g, " ").slice(0, 40);
 }
+
+/**
+ * Which teams this copy of the site accepts. A local copy is pinned to its test
+ * team (ORG_ID in .env.local) so testing never writes to the real team; the
+ * deployed site (no ORG_ID) accepts real teams and refuses test teams.
+ */
+export function orgAllowed(orgId: string, isSandbox: boolean, pinnedOrg: string | undefined): boolean {
+	return pinnedOrg ? orgId === pinnedOrg : !isSandbox;
+}

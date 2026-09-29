@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { answerSolo, QuizError } from "@/lib/attempts";
 import { endSession, lookupCode, requireCoach, requireMember, getSession, startSession } from "@/lib/auth";
 import { adminDb, check, must } from "@/lib/db";
-import { getTeamFilm, signClip } from "@/lib/film";
+import { getOrg, getTeamFilm, signClip } from "@/lib/film";
 import { advance, createLiveSession, joinSession, listActiveSessions, submitLiveAnswer } from "@/lib/live";
 import type { LiveAction, LivePosition } from "@/lib/liveState";
 import { generateQuiz } from "@/lib/questions";
@@ -83,8 +83,7 @@ export async function hostLiveSession(formData: FormData): Promise<void> {
 	const session = await requireCoach();
 	const team = String(formData.get("team") ?? "");
 	const count = [5, 10, 15].includes(Number(formData.get("count"))) ? Number(formData.get("count")) : 10;
-	const { data: org } = await adminDb().from("orgs").select("id, name, home_team, self_scout_enabled, upcoming_opponent").eq("id", session.orgId).single();
-	const { clips, games } = await getTeamFilm(org!, team);
+	const { clips, games } = await getTeamFilm(await getOrg(session.orgId), team);
 	const questions = generateQuiz(team, clips, games, { count });
 	if (!questions.length) redirect("/live/host?error=nofilm");
 	const id = await createLiveSession(adminDb(), { orgId: session.orgId, hostId: session.memberId, team, questions });

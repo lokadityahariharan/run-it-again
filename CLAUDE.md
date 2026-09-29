@@ -10,13 +10,15 @@ python3 ingest/ingest.py                         # exports → data/clips.json
 python3 ingest/publish.py db                     # clips.json → Supabase
 python3 ingest/publish.py video --team Emory     # one opponent's clips → R2 (--dry-run to preview)
 python3 ingest/publish.py codes                  # show/create team sign-in codes (--rotate to replace)
+python3 ingest/publish.py test-team              # create the local test team (cmu-local) and its codes
+python3 ingest/publish.py demo-team              # create the demo team (cmu-demo): works on the real site, own history
 python3 -m unittest discover ingest               # tests
 
 cd web && npm run dev                            # hosted app (Next.js 16), http://localhost:3000
 cd web && npx vitest run                         # unit tests + integration tests against real Supabase (throwaway org)
 ```
 
-Credentials go in `.env.local` (gitignored; template in `.env.example`).
+Credentials go in `.env.local` (gitignored; template in `.env.example`). `ORG_ID=cmu-local` in `.env.local` pins the local site to a **test team** (`orgs.is_sandbox`, created by `publish.py test-team`) that borrows CMU's film via `orgs.film_org_id` but keeps its own members/results; locally only its codes work, and the deployed site (no `ORG_ID`) refuses test-team codes. Never set `ORG_ID` on Vercel.
 
 Standard library only (no dependencies, no build step). Data is loaded once at import, so restart the server after adding games.
 

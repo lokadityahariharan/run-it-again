@@ -6,6 +6,8 @@ Usage:
 	python3 ingest/publish.py video --team Emory --dry-run
 	python3 ingest/publish.py codes                   # show (or create) the team's sign-in codes
 	python3 ingest/publish.py codes --rotate          # replace both codes
+	python3 ingest/publish.py test-team               # create the local test team (cmu-local) and its codes
+	python3 ingest/publish.py demo-team               # create the demo team (cmu-demo): your own team on the real site
 
 Reads credentials from .env.local in the repo (see .env.example). Uploads are
 resumable: clips already in the bucket with the same size are skipped.
@@ -34,7 +36,7 @@ BATCH = 200
 def load_env(path: Path = REPO_DIR / ".env.local") -> None:
 	"""Load KEY=VALUE lines into os.environ without overriding real env vars."""
 	if not path.exists():
-		return
+		sys.exit(f"error: {path.name} not found (see .env.example)")
 	for line in path.read_text(encoding="utf-8").splitlines():
 		line = line.strip()
 		if not line or line.startswith("#") or "=" not in line:
@@ -116,6 +118,29 @@ def publish_codes(data: dict, rotate: bool) -> None:
 		print("created new codes" if not rows else "rotated codes")
 	print(f"player code: {codes['player_code']}   (share with players)")
 	print(f"coach code:  {codes['coach_code']}   (staff only: unlocks the dashboard and hosting)")
+
+
+def publish_side_team(data: dict, kind: str) -> None:
+	"""
+	A team that borrows the real team's film but keeps its own names and results.
+	"local": for your laptop only (the deployed site refuses its codes).
+	"demo": works on the real site, for demos and your own use, so none of it
+	lands in the real team's history.
+	"""
+	org = data["org"]
+	team_id = f"{org['id']}-{kind}"
+	label = "local testing" if kind == "local" else "demo"
+	upsert("orgs", [{"id": team_id, "name": f"{org['name']} ({label})", "home_team": org["home_team"], "home_code": org["home_code"], "film_org_id": org["id"], "is_sandbox": kind == "local"}])
+	rows = supabase_request("GET", f"org_codes?org_id=eq.{team_id}&select=player_code,coach_code", prefer="")
+	codes = rows[0] if rows else {"player_code": new_code(), "coach_code": new_code()}
+	if not rows:
+		upsert("org_codes", [{"org_id": team_id, **codes}], "org_id")
+	where = "only on your local copy; the deployed site refuses these codes" if kind == "local" else "on the real site; separate from the real team's history"
+	print(f"{label} team: {team_id}  ({where})")
+	print(f"{label} player code: {codes['player_code']}")
+	print(f"{label} coach code:  {codes['coach_code']}")
+	if kind == "local":
+		print(f"make sure .env.local has: ORG_ID={team_id}")
 
 
 # R2 (S3 API, Signature V4) --------------------------------------------------------
@@ -222,15 +247,21 @@ def main() -> None:
 	video.add_argument("--workers", type=int, default=4)
 	codes = commands.add_parser("codes", help="show or create the team's sign-in codes")
 	codes.add_argument("--rotate", action="store_true", help="replace both codes")
+	commands.add_parser("test-team", help="create the local test team and its codes")
+	commands.add_parser("demo-team", help="create the demo team (works on the real site) and its codes")
 	for command in (db, video):
 		command.add_argument("--dry-run", action="store_true", help="show what would be published without sending anything")
 	args = parser.parse_args()
 	load_env()
+	target = urllib.parse.urlsplit(os.environ.get("SUPABASE_URL", "")).hostname or "(no SUPABASE_URL)"
+	print(f"using Supabase {target}")
 	data = json.loads(args.data.read_text(encoding="utf-8"))
 	if args.command == "db":
 		publish_db(data, args.dry_run)
 	elif args.command == "codes":
 		publish_codes(data, args.rotate)
+	elif args.command in ("test-team", "demo-team"):
+		publish_side_team(data, "local" if args.command == "test-team" else "demo")
 	else:
 		film_dir = (args.film_dir or Path(os.environ.get("FILM_DIR", REPO_DIR))).resolve()
 		publish_video(data, film_dir, args.team, args.include_home, args.dry_run, args.workers)

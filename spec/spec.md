@@ -164,6 +164,10 @@ To avoid trivia from small samples, a player needs **≥ 5 tagged actions** befo
   - Members, codes, attempts, answers, and live sessions are readable only by the Next.js server (secret key). Row-level security blocks the publishable key.
   - Answers are checked on the server for solo and live quizzes alike. The browser never receives answers ahead of time, so saved scores can be trusted.
   - Guests can still play solo quizzes; their scores aren't tied to anyone.
+- **Local testing:**
+  - Runs on a laptop use a separate test team (`cmu-local`), which borrows CMU's film but keeps its own names, results, and live sessions.
+  - The local copy accepts only the test team's codes, and the deployed site refuses them, so testing never touches real players' data.
+- **Demo team (`cmu-demo`):** also borrows CMU's film and keeps its own history, but works on the real site. The developer and anyone watching a demo use its codes, so the real team's history starts clean when coaches take over.
 
 ## 7. Coach dashboard
 
