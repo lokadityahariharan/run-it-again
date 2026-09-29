@@ -17,9 +17,7 @@ create table if not exists orgs (
 	home_team text not null,                      -- Synergy Team value for this program
 	home_code text not null,                      -- Synergy game-code abbreviation, e.g. 'CMT'
 	self_scout_enabled boolean not null default false,
-	upcoming_opponent text,                       -- default team for new quizzes
-	film_org_id text references orgs on delete cascade, -- use another org's film (local test teams borrow the real one's)
-	is_sandbox boolean not null default false     -- local testing only; the deployed site refuses its codes
+	upcoming_opponent text                        -- default team for new quizzes
 );
 
 create table if not exists org_codes (
@@ -135,8 +133,6 @@ create index if not exists answers_fact on answers (fact_key);
 -- Upgrades for databases created before M2 (no-ops on a fresh install) -------------
 
 alter table quiz_attempts add column if not exists questions jsonb not null default '[]';
-alter table orgs add column if not exists film_org_id text references orgs on delete cascade;
-alter table orgs add column if not exists is_sandbox boolean not null default false;
 alter table live_sessions add column if not exists phase_started_at timestamptz;
 alter table live_sessions drop constraint if exists live_sessions_status_check;
 alter table live_sessions add constraint live_sessions_status_check check (status in ('lobby', 'watching', 'answering', 'reveal', 'finished'));

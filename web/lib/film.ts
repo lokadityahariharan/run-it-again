@@ -14,10 +14,7 @@ export interface Org {
 	home_team: string;
 	self_scout_enabled: boolean;
 	upcoming_opponent: string | null;
-	film_org_id: string | null; // test teams borrow the real team's film
 }
-
-const filmOrg = (org: Org) => org.film_org_id ?? org.id;
 
 export interface TeamSummary {
 	name: string;
@@ -36,17 +33,17 @@ async function all<T>(query: (from: number, to: number) => PromiseLike<{ data: T
 	}
 }
 
-/** The signed-in member's program, or the default one for guests (ORG_ID — the local test team — else "cmu"). */
+/** The signed-in member's program, or the default one for guests (ORG_ID, else "cmu"). */
 export async function getOrg(orgId?: string): Promise<Org> {
 	const id = orgId ?? process.env.ORG_ID ?? "cmu";
-	const { data, error } = await db().from("orgs").select("id, name, home_team, self_scout_enabled, upcoming_opponent, film_org_id").eq("id", id).single();
+	const { data, error } = await db().from("orgs").select("id, name, home_team, self_scout_enabled, upcoming_opponent").eq("id", id).single();
 	if (error || !data) throw new Error(`Org ${id} not found in Supabase. Did you run ingest/publish.py db?`);
 	return data;
 }
 
 /** Teams a quiz can be about, with how many uploaded clips each has. Opponents with video come first. */
 export async function listTeams(org: Org): Promise<TeamSummary[]> {
-	const games = await all<{ id: string; opponent: string }>((from, to) => db().from("games").select("id, opponent").eq("org_id", filmOrg(org)).order("id").range(from, to));
+	const games = await all<{ id: string; opponent: string }>((from, to) => db().from("games").select("id, opponent").eq("org_id", org.id).order("id").range(from, to));
 	const uploaded = await all<{ game_id: string; offense_team: string }>((from, to) =>
 		db().from("clips").select("game_id, offense_team").eq("video_uploaded", true).in("game_id", games.map((g) => g.id)).order("id").range(from, to),
 	);
@@ -63,7 +60,7 @@ export async function getTeamFilm(org: Org, team: string): Promise<{ clips: Film
 	const selfScout = team === org.home_team;
 	if (selfScout && !org.self_scout_enabled) return { clips: [], games: {} };
 	const games = await all<GameInfo>((from, to) => {
-		const query = db().from("games").select("id, date, opponent, location").eq("org_id", filmOrg(org));
+		const query = db().from("games").select("id, date, opponent, location").eq("org_id", org.id);
 		return (selfScout ? query : query.eq("opponent", team)).order("id").range(from, to);
 	});
 	if (!games.length) return { clips: [], games: {} };

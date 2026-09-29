@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeSession, encodeSession, generateCode, normalizeCode, normalizeName, orgAllowed, SESSION_MAX_AGE_SECONDS, type Session } from "./session";
+import { decodeSession, encodeSession, generateCode, normalizeCode, normalizeName, SESSION_MAX_AGE_SECONDS, type Session } from "./session";
 
 const SECRET = "test-secret";
 const session: Session = { memberId: "m1", orgId: "cmu", name: "Sam", role: "player", issuedAt: 1_000_000 };
@@ -21,18 +21,6 @@ describe("session cookie", () => {
 		expect(decodeSession("not-a-token", SECRET)).toBeNull();
 		expect(decodeSession(undefined, SECRET)).toBeNull();
 		expect(decodeSession(token, SECRET, session.issuedAt + SESSION_MAX_AGE_SECONDS * 1000 + 1)).toBeNull();
-	});
-});
-
-describe("orgAllowed", () => {
-	it("pins a local copy to its test team", () => {
-		expect(orgAllowed("cmu-local", true, "cmu-local")).toBe(true);
-		expect(orgAllowed("cmu", false, "cmu-local")).toBe(false); // real codes refused locally
-	});
-
-	it("keeps test teams off the deployed site", () => {
-		expect(orgAllowed("cmu", false, undefined)).toBe(true);
-		expect(orgAllowed("cmu-local", true, undefined)).toBe(false);
 	});
 });
 

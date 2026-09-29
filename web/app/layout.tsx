@@ -16,9 +16,6 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
 	return (
 		<html lang="en">
 			<body>
-				{process.env.ORG_ID && (
-					<div className="test-banner">Local testing: names and results here go to the test team, not the real site.</div>
-				)}
 				<main className="shell">
 					<header className="masthead">
 						<Link href="/" className="brand">
