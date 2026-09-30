@@ -43,10 +43,12 @@ export type QuestionType =
 	| "name_play_type"
 	| "name_player"
 	| "predict_action"
+	| "name_read"
 	| "stat_player_top_action"
 	| "stat_action_top_player"
 	| "stat_team_top_action"
-	| "stat_true_false";
+	| "stat_true_false"
+	| "stat_player_read";
 
 export interface Question {
 	type: QuestionType;
@@ -76,3 +78,12 @@ export interface Reveal {
 }
 
 export const ANSWER_SECONDS = 20;
+
+/** "How sure are you?" asked after picking, before the reveal. Stored as 1–3. */
+export const CONFIDENCE_LEVELS = ["Guessing", "Fairly sure", "Certain"] as const;
+export type Confidence = 1 | 2 | 3;
+export const CERTAIN: Confidence = 3;
+
+export function isConfidence(value: unknown): value is Confidence {
+	return value === 1 || value === 2 || value === 3;
+}

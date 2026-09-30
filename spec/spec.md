@@ -136,6 +136,20 @@ Questions are generated when a quiz starts, from the selected team's quizzable c
 
 - The pause points are rules, not hand-picked: Synergy doesn't record when the decision happens. The offsets are tuning parameters to adjust after playtesting.
 - Prediction questions resume playback after the player answers.
+- **Scouting reads** (`name_read`):
+  - Watch the clip, then say how the player played it, from the Synergy String details (`web/lib/synergy.ts`).
+  - Covered: ball-screen read (uses it and drives, pulls up, or passes; or rejects it), ball-screen spot, post move, post shoulder, spot-up move (catch-and-shoot or drive direction), screener's action (roll, pop, slip), isolation direction, handoff read, off-screen cut, and cut type.
+  - Prompts name the player and role, e.g. "Who's the ball handler in this pick-and-roll?" or "Watch #4 Darren Rubin. What's the play type?"
+- **Confidence:** after picking, and before the reveal, players rate "How sure are you?" (Guessing, Fairly sure, Certain), stored in `answers.confidence`.
+  - Solo: picking stops the timer, then the rating comes.
+  - Live: the pick locks in immediately, and the rating is accepted until answers close.
+  - Feedback flags confident misses and lucky guesses.
+  - **Coaches see every rating:**
+    - Each quiz's "Answers" page shows the pick and "how sure" for every question.
+    - The session grid shows a C/F/G letter per answer (certain / fairly sure / guessing), with certain misses outlined.
+    - Each player's page has a "How sure vs. how right" table.
+    - The players list has a "Certain but wrong" count, and weak spots name who was certain but wrong.
+    - The projector shows only an anonymous count.
 - **No outcome questions.** Quizzes cover play types, personnel, and tendencies, never whether a possession ended in a make, miss, or turnover (coach decision, 2026-09-28). Feedback names only the player and play type, not the result.
 
 ### 5.2 Stat and tendency questions
@@ -144,6 +158,7 @@ These are the four modes in today's `filmquiz.py`. They now use the corrected pl
 - **Action → player:** "Who runs the most P&R?"
 - **Team → favorite action:** "What does the team run most?"
 - **True/false:** a scouting statement to judge true or false.
+- **Scouting read tendencies** (`stat_player_read`): e.g. "When #4 Darren Rubin gets a ball screen, what happens most?" A player needs at least 4 actions of that kind, with a clear most-common read.
 
 To avoid trivia from small samples, a player needs **≥ 5 tagged actions** before they appear in stat questions.
 
@@ -167,18 +182,21 @@ To avoid trivia from small samples, a player needs **≥ 5 tagged actions** befo
 
 ## 7. Coach dashboard
 
-Tabs: **Players · All quizzes · Live sessions · Host live**. Built in M2/M3:
+Tabs: **Players · Weak spots · All quizzes · Live sessions · Host live**. Built in M2/M3:
 - **Players:** each player's quiz count, solo accuracy, live accuracy, and last quiz. Click a name to open their page, which shows accuracy per opponent and every quiz they've taken, split into solo (Edpuzzle-style) and live (Kahoot-style).
 - **All quizzes:** every quiz, filterable by player, opponent, and style, 50 per page. A quiz opened but never answered isn't listed.
 - **Live sessions:** every session, with a results grid per session (each player × each question: right, wrong with their pick, or no answer) and the percentage correct per question.
 - **Accuracy rules:** live counts unanswered questions as misses. An unfinished solo quiz is judged on the questions answered so far.
 
-Still to come (M4):
-
-1. **Weak spots by tendency:** the facts the team misses most, per opponent (e.g. "38% know #4 is their P&R ball handler"), each with a link to its clips.
-2. **Player trends over time:** each player's accuracy across the season. Accuracy by opponent is already on the player page.
-
-Also on the dashboard: set the upcoming opponent, and turn self-scout on or off.
+Built in M4 (2026-09-29):
+- **Weak spots:**
+  - For one opponent, every tendency (answers grouped by `fact_key`) with the percentage answered right, weakest first, and who missed it.
+  - Up to two clips to review per tendency: the clips players actually missed, or for stat questions, clips of that player running that play.
+  - A tendency appears only after it has been asked 3 or more times, so a single miss doesn't count as a pattern.
+- **Player trends:** accuracy by week (Monday-start) on each player's page, as a line chart with a hover tooltip and a table view. It uses the same accuracy rules as above.
+- **Team settings** on the dashboard:
+  - The upcoming opponent, the default team for solo quizzes, hosting, and weak spots.
+  - A self-scout toggle that adds the home team to the team pickers. It's stats-only unless its clips were uploaded with `--include-home`.
 
 ## 8. Video storage and delivery
 
@@ -215,7 +233,7 @@ Also on the dashboard: set the upcoming opponent, and turn self-scout on or off.
    - A public demo link. No accounts: attempts are anonymous and not tracked.
 2. *(M2 and M3 built 2026-09-28; pending database upgrade and deploy)* **M2 — Teams and results:** orgs, team codes, members, saved attempts, and a basic per-player scores view.
 3. **M3 — Live sessions:** host screen, phone join, anonymous answer split, private per-player results.
-4. **M4 — Coach insights:** weak spots by tendency, player trends, self-scout toggle, upcoming-opponent setting.
+4. *(done 2026-09-29)* **M4 — Coach insights:** weak spots by tendency, player trends, self-scout toggle, upcoming-opponent setting.
 5. **M5 — Multiple programs:** onboarding a second school, uploading its own Synergy exports, and a data isolation review.
 
 ## 11. Open questions

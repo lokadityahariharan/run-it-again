@@ -5,12 +5,12 @@ import { answerSolo, QuizError } from "@/lib/attempts";
 import { endSession, lookupCode, requireCoach, requireMember, getSession, startSession } from "@/lib/auth";
 import { adminDb, check, must } from "@/lib/db";
 import { getOrg, getTeamFilm, signClip } from "@/lib/film";
-import { advance, createLiveSession, joinSession, listActiveSessions, submitLiveAnswer } from "@/lib/live";
+import { advance, createLiveSession, joinSession, listActiveSessions, rateLiveAnswer, submitLiveAnswer } from "@/lib/live";
 import type { LiveAction, LivePosition } from "@/lib/liveState";
 import { generateQuiz } from "@/lib/questions";
 import { notify } from "@/lib/realtime";
 import { generateCode, normalizeName } from "@/lib/session";
-import type { Reveal } from "@/lib/types";
+import { isConfidence, type Reveal } from "@/lib/types";
 
 // Every function here is reachable by a direct POST, so each one checks who's calling.
 
@@ -69,10 +69,10 @@ export async function signOut(): Promise<void> {
 
 // Solo quiz ----------------------------------------------------------------------
 
-export async function answerQuestion(attemptId: string, index: number, choice: string | null, ms: number | null): Promise<Result<Reveal>> {
+export async function answerQuestion(attemptId: string, index: number, choice: string | null, ms: number | null, confidence: number | null = null): Promise<Result<Reveal>> {
 	const session = await getSession(); // guests (no session) can answer their own guest quizzes
 	return attempt(async () => {
-		const { reveal } = await answerSolo(adminDb(), { attemptId, index, choice, ms, memberId: session?.memberId ?? null });
+		const { reveal } = await answerSolo(adminDb(), { attemptId, index, choice, ms, memberId: session?.memberId ?? null, confidence: isConfidence(confidence) ? confidence : null });
 		return { ...reveal, evidence: await signClip(reveal.evidence) };
 	});
 }
@@ -124,6 +124,12 @@ export async function answerLive(id: string, index: number, choice: string): Pro
 	});
 }
 
+export async function rateLive(id: string, index: number, confidence: number): Promise<boolean> {
+	const session = await requireMember();
+	if (!isConfidence(confidence)) return false;
+	return rateLiveAnswer(adminDb(), { id, session, index, confidence });
+}
+
 // Coach dashboard ------------------------------------------------------------------
 
 export async function rotateCode(formData: FormData): Promise<void> {
@@ -131,6 +137,18 @@ export async function rotateCode(formData: FormData): Promise<void> {
 	const kind = formData.get("kind") === "coach" ? "coach_code" : "player_code";
 	check(await adminDb().from("org_codes").update({ [kind]: generateCode() }).eq("org_id", session.orgId), "rotate code");
 	redirect("/coach");
+}
+
+/** Upcoming opponent (the default team everywhere) and whether players can quiz on our own film. */
+export async function updateTeamSettings(formData: FormData): Promise<void> {
+	const session = await requireCoach();
+	const db = adminDb();
+	const upcoming = String(formData.get("upcoming") ?? "");
+	// Only accept an opponent we actually have film on.
+	const known = upcoming ? Boolean((await db.from("games").select("id").eq("org_id", session.orgId).eq("opponent", upcoming).limit(1)).data?.length) : true;
+	if (!known) redirect("/coach?error=team");
+	check(await db.from("orgs").update({ upcoming_opponent: upcoming || null, self_scout_enabled: formData.get("selfScout") === "on" }).eq("id", session.orgId), "team settings");
+	redirect("/coach?saved=1");
 }
 
 export async function removeMember(formData: FormData): Promise<void> {

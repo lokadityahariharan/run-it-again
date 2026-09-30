@@ -1,3 +1,4 @@
+import { actionDetails, PHRASE, readsFor, ROLE, type ReadAspect } from "./synergy";
 import type { Action, ClipRef, FilmClip, GameInfo, Question, QuestionType } from "./types";
 
 /** Every Synergy play type, used to pad choices when a team runs fewer than four. */
@@ -8,11 +9,12 @@ export interface QuizOptions {
 	videoShare?: number; // fraction of questions that are video questions (spec §5.3)
 	minActions?: number; // a player needs this many tagged actions to appear in stat questions
 	minPredictSeconds?: number; // clips shorter than this are too short to freeze meaningfully
+	minReads?: number; // times a player must have run an action before we quiz on how they usually play it
 	rng?: () => number;
 }
 
-const VIDEO_TYPES: QuestionType[] = ["name_play_type", "name_player", "predict_action"];
-const STAT_TYPES: QuestionType[] = ["stat_player_top_action", "stat_action_top_player", "stat_team_top_action", "stat_true_false"];
+const VIDEO_TYPES: QuestionType[] = ["name_play_type", "name_player", "predict_action", "name_read"];
+const STAT_TYPES: QuestionType[] = ["stat_player_top_action", "stat_action_top_player", "stat_team_top_action", "stat_true_false", "stat_player_read"];
 
 /** Deterministic RNG for tests. */
 export function seededRng(seed: number): () => number {
@@ -72,7 +74,7 @@ interface Candidate {
  * questions on uploaded clips and tendency questions over all tagged clips.
  */
 export function generateQuiz(team: string, clips: FilmClip[], games: Record<string, GameInfo>, options: QuizOptions): Question[] {
-	const { count, videoShare = 0.7, minActions = 5, minPredictSeconds = 6, rng = Math.random } = options;
+	const { count, videoShare = 0.7, minActions = 5, minPredictSeconds = 6, minReads = 4, rng = Math.random } = options;
 	const tagged = clips.filter((clip) => clip.actions.length > 0);
 	const primary = (clip: FilmClip): Action => clip.actions[0];
 
@@ -92,6 +94,24 @@ export function generateQuiz(team: string, clips: FilmClip[], games: Record<stri
 		}
 	}
 	const name = (player: string) => (jerseys.has(player) ? `#${jerseys.get(player)} ${player}` : player);
+
+	// How each action was played ("rejects the screen", "left shoulder"...), from the Synergy details.
+	type Read = { aspect: ReadAspect; answer: string };
+	const readsByClip = new Map<string, Read[][]>();
+	const byPlayerRead = new Map<string, { player: string; aspect: ReadAspect; counts: Map<string, number> }>();
+	for (const clip of tagged) {
+		const details = actionDetails(clip.synergy_string);
+		const perAction = clip.actions.map((action, i) => readsFor(action.play_type, details[i] ?? []));
+		readsByClip.set(clip.id, perAction);
+		clip.actions.forEach((action, i) => {
+			for (const { aspect, answer } of perAction[i]) {
+				const key = `${action.player}|${aspect.key}`;
+				if (!byPlayerRead.has(key)) byPlayerRead.set(key, { player: action.player, aspect, counts: new Map() });
+				increment(byPlayerRead.get(key)!.counts, answer);
+			}
+		});
+	}
+	const primaryReads = (clip: FilmClip): Read[] => readsByClip.get(clip.id)?.[0] ?? [];
 	const teamPlayTypes = [...teamCounts.keys()];
 	const roster = [...byPlayer.keys()].map(name);
 	const total = (counts: Map<string, number>) => [...counts.values()].reduce((a, b) => a + b, 0);
@@ -100,7 +120,8 @@ export function generateQuiz(team: string, clips: FilmClip[], games: Record<stri
 	const ref = (clip: FilmClip, pause: ClipRef["pause"] = null): ClipRef => ({ id: clip.id, videoKey: clip.video_key, label: clipLabel(clip, games[clip.game_id]), pause });
 	const describe = (clip: FilmClip) => {
 		const lead = primary(clip);
-		return `${name(lead.player)} out of ${lead.play_type}.`;
+		const read = primaryReads(clip)[0];
+		return `${name(lead.player)} out of ${lead.play_type}${read ? `: ${read.answer.toLowerCase()}` : ""}.`;
 	};
 	const evidenceFor = (player: string | null, playType: string | null): ClipRef | null => {
 		const match = shuffle(uploaded, rng).find((clip) => clip.actions.some((a) => (player == null || a.player === player) && (playType == null || a.play_type === playType)));
@@ -113,16 +134,24 @@ export function generateQuiz(team: string, clips: FilmClip[], games: Record<stri
 		const lead = primary(clip);
 		video.name_play_type.push({ type: "name_play_type", clipId: clip.id, build: () => {
 			const choices = choicesFor(lead.play_type, teamPlayTypes, rng, ALL_PLAY_TYPES);
-			return choices && { type: "name_play_type", prompt: "What play type is this?", choices, answer: lead.play_type, detail: describe(clip), factKey: `player:${lead.player}:does:${lead.play_type}`, clip: ref(clip), evidence: null };
+			return choices && { type: "name_play_type", prompt: `Watch ${name(lead.player)}. What's the play type?`, choices, answer: lead.play_type, detail: describe(clip), factKey: `player:${lead.player}:does:${lead.play_type}`, clip: ref(clip), evidence: null };
 		} });
 		video.name_player.push({ type: "name_player", clipId: clip.id, build: () => {
 			const choices = choicesFor(name(lead.player), roster, rng);
-			return choices && { type: "name_player", prompt: "Who's the primary player on this possession?", choices, answer: name(lead.player), detail: describe(clip), factKey: `player:${lead.player}:recognize`, clip: ref(clip), evidence: null };
+			return choices && { type: "name_player", prompt: `Who's ${ROLE[lead.play_type] ?? "the primary player on this possession"}?`, choices, answer: name(lead.player), detail: describe(clip), factKey: `player:${lead.player}:recognize`, clip: ref(clip), evidence: null };
 		} });
 		if ((clip.duration_s ?? 0) >= minPredictSeconds) {
 			video.predict_action.push({ type: "predict_action", clipId: clip.id, build: () => {
 				const choices = choicesFor(lead.play_type, teamPlayTypes, rng, ALL_PLAY_TYPES);
-				return choices && { type: "predict_action", prompt: "What are they running here?", choices, answer: lead.play_type, detail: describe(clip), factKey: `player:${lead.player}:does:${lead.play_type}`, clip: ref(clip, { fraction: 0.3, min: 2 }), evidence: null };
+				return choices && { type: "predict_action", prompt: `Freeze. What's ${name(lead.player)}'s action here?`, choices, answer: lead.play_type, detail: describe(clip), factKey: `player:${lead.player}:does:${lead.play_type}`, clip: ref(clip, { fraction: 0.3, min: 2 }), evidence: null };
+			} });
+		}
+		const reads = primaryReads(clip);
+		if (reads.length) {
+			video.name_read.push({ type: "name_read", clipId: clip.id, build: () => {
+				const { aspect, answer } = reads[Math.floor(rng() * reads.length)];
+				const choices = choicesFor(answer, aspect.choices, rng);
+				return choices && { type: "name_read", prompt: aspect.watch(name(lead.player)), choices, answer, detail: describe(clip), factKey: `player:${lead.player}:read:${aspect.key}`, clip: ref(clip), evidence: null };
 			} });
 		}
 	}
@@ -133,16 +162,16 @@ export function generateQuiz(team: string, clips: FilmClip[], games: Record<stri
 		const top = leader(counts);
 		if (!top || total(counts) < minActions) continue;
 		const [playType] = top;
-		const detail = `${playType} is ${name(player)}'s go-to.`;
+		const detail = `${name(player)}'s go-to action is ${playType}.`;
 		stat.stat_player_top_action.push({ type: "stat_player_top_action", clipId: null, build: () => {
 			const choices = choicesFor(playType, teamPlayTypes, rng, ALL_PLAY_TYPES);
-			return choices && { type: "stat_player_top_action", prompt: `What does ${name(player)} do most often?`, choices, answer: playType, detail, factKey: `player:${player}:top_action`, clip: null, evidence: evidenceFor(player, playType) };
+			return choices && { type: "stat_player_top_action", prompt: `What's ${name(player)}'s go-to action?`, choices, answer: playType, detail, factKey: `player:${player}:top_action`, clip: null, evidence: evidenceFor(player, playType) };
 		} });
 		stat.stat_true_false.push({ type: "stat_true_false", clipId: null, build: () => {
 			const truth = rng() < 0.5;
 			const claimed = truth ? playType : shuffle(teamPlayTypes.filter((type) => type !== playType), rng)[0];
 			if (!claimed) return null;
-			return { type: "stat_true_false", prompt: `True or false: ${claimed} is ${name(player)}'s go-to.`, choices: ["True", "False"], answer: truth ? "True" : "False", detail, factKey: `player:${player}:top_action`, clip: null, evidence: evidenceFor(player, playType) };
+			return { type: "stat_true_false", prompt: `True or false: ${name(player)}'s most common action is ${claimed}.`, choices: ["True", "False"], answer: truth ? "True" : "False", detail, factKey: `player:${player}:top_action`, clip: null, evidence: evidenceFor(player, playType) };
 		} });
 	}
 	for (const [playType, counts] of byPlayType) {
@@ -151,7 +180,7 @@ export function generateQuiz(team: string, clips: FilmClip[], games: Record<stri
 		const [player] = top;
 		stat.stat_action_top_player.push({ type: "stat_action_top_player", clipId: null, build: () => {
 			const choices = choicesFor(name(player), roster, rng);
-			return choices && { type: "stat_action_top_player", prompt: `Who do they look to in ${playType}?`, choices, answer: name(player), detail: `${name(player)} is who they look to in ${playType}.`, factKey: `action:${playType}:top_player`, clip: null, evidence: evidenceFor(player, playType) };
+			return choices && { type: "stat_action_top_player", prompt: `Who's their go-to option ${PHRASE[playType] ?? `in ${playType}`}?`, choices, answer: name(player), detail: `${name(player)} is their go-to option ${PHRASE[playType] ?? `in ${playType}`}.`, factKey: `action:${playType}:top_player`, clip: null, evidence: evidenceFor(player, playType) };
 		} });
 	}
 	const teamTop = leader(teamCounts);
@@ -159,7 +188,19 @@ export function generateQuiz(team: string, clips: FilmClip[], games: Record<stri
 		const [playType] = teamTop;
 		stat.stat_team_top_action.push({ type: "stat_team_top_action", clipId: null, build: () => {
 			const choices = choicesFor(playType, teamPlayTypes, rng, ALL_PLAY_TYPES);
-			return choices && { type: "stat_team_top_action", prompt: "What do they run the most?", choices, answer: playType, detail: `${playType} is their bread and butter.`, factKey: "team:top_action", clip: null, evidence: evidenceFor(null, playType) };
+			return choices && { type: "stat_team_top_action", prompt: "What's their most common play type?", choices, answer: playType, detail: `${playType} is their bread and butter.`, factKey: "team:top_action", clip: null, evidence: evidenceFor(null, playType) };
+		} });
+	}
+
+	// Scouting reads: a player's usual way of playing an action, once there's enough film to call it a habit.
+	for (const { player, aspect, counts } of byPlayerRead.values()) {
+		const top = leader(counts);
+		if (!top || total(counts) < minReads) continue;
+		const [answer] = top;
+		stat.stat_player_read.push({ type: "stat_player_read", clipId: null, build: () => {
+			const choices = choicesFor(answer, aspect.choices, rng);
+			const example = shuffle(uploaded, rng).find((clip) => clip.actions.some((a, i) => a.player === player && readsByClip.get(clip.id)?.[i]?.some((r) => r.aspect.key === aspect.key && r.answer === answer)));
+			return choices && { type: "stat_player_read", prompt: aspect.tendency(name(player)), choices, answer, detail: `${name(player)}'s usual ${aspect.title}: ${answer.toLowerCase()}.`, factKey: `player:${player}:read:${aspect.key}`, clip: null, evidence: example ? ref(example) : null };
 		} });
 	}
 

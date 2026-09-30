@@ -2,9 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireCoach } from "@/lib/auth";
 import { adminDb } from "@/lib/db";
-import { accuracy, listAttempts } from "@/lib/results";
+import { weeklyTrend } from "@/lib/insightsCore";
+import { accuracy, confidenceBreakdown, confidenceRows, listAttempts } from "@/lib/results";
 import AttemptsTable from "../../_components/AttemptsTable";
-import { pct } from "../../_components/format";
+import { confidenceName, pct } from "../../_components/format";
+import TrendChart from "../../_components/TrendChart";
 
 /** Everything one player has done: solo (Edpuzzle-style) and live (Kahoot-style) results. */
 export default async function PlayerResults({ params }: PageProps<"/coach/players/[id]">) {
@@ -13,7 +15,9 @@ export default async function PlayerResults({ params }: PageProps<"/coach/player
 	const db = adminDb();
 	const { data: member } = await db.from("members").select("id, display_name, role, created_at").eq("id", id).eq("org_id", session.orgId).maybeSingle();
 	if (!member) notFound();
-	const { rows } = await listAttempts(db, session.orgId, { memberId: id, all: true });
+	const [{ rows }, answers] = await Promise.all([listAttempts(db, session.orgId, { memberId: id, all: true }), confidenceRows(db, session.orgId, id)]);
+	const confidence = confidenceBreakdown(answers).filter((c) => c.answered > 0);
+	const sureMisses = answers.filter((a) => a.confidence === 3 && !a.correct).length;
 	const solo = rows.filter((r) => r.mode === "solo");
 	const live = rows.filter((r) => r.mode === "live");
 
@@ -43,6 +47,40 @@ export default async function PlayerResults({ params }: PageProps<"/coach/player
 						</table>
 					</div>
 				)}
+			</section>
+			<section className="panel">
+				<div className="meta">Confidence</div>
+				<h2 className="page-title">How sure vs. how right</h2>
+				{confidence.length ? (
+					<>
+						<p className="hint">
+							After each answer, {member.display_name} says how sure they are.
+							{sureMisses > 0 ? ` ${sureMisses} ${sureMisses === 1 ? "answer was" : "answers were"} certain but wrong: the habits most worth correcting.` : " No certain-but-wrong answers so far."}
+						</p>
+						<div className="table-wrap">
+							<table>
+								<thead><tr><th>Said</th><th>Answers</th><th>Right</th><th>Accuracy</th></tr></thead>
+								<tbody>
+									{confidence.map((c) => (
+										<tr key={c.level}>
+											<td>{confidenceName(c.level)}</td>
+											<td>{c.answered}</td>
+											<td>{c.correct}</td>
+											<td>{pct(Math.round((100 * c.correct) / c.answered))}</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					</>
+				) : (
+					<p className="hint">No answers yet.</p>
+				)}
+			</section>
+			<section className="panel">
+				<div className="meta">Over the season</div>
+				<h2 className="page-title">Accuracy by week</h2>
+				<TrendChart points={weeklyTrend(rows)} />
 			</section>
 			<section className="panel">
 				<div className="meta">Solo · Edpuzzle-style</div>

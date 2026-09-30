@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { requireCoach } from "@/lib/auth";
 import { adminDb } from "@/lib/db";
 import { liveSessionResults } from "@/lib/results";
-import { when } from "../../_components/format";
+import { CERTAIN, CONFIDENCE_LEVELS } from "@/lib/types";
+import { confidenceLetter, when } from "../../_components/format";
 
 /** Every player's answer to every question in one live session, by name. */
 export default async function SessionResultsPage({ params }: PageProps<"/coach/sessions/[id]">) {
@@ -36,8 +37,9 @@ export default async function SessionResultsPage({ params }: PageProps<"/coach/s
 										<td>{p.name}</td>
 										<td>{p.score}/{p.total}</td>
 										{p.answers.map((a, i) => (
-											<td key={i} className={a ? (a.correct ? "cell-right" : "cell-miss") : "cell-none"} title={a?.chosen ?? "No answer"}>
+											<td key={i} className={a ? (a.correct ? "cell-right" : a.confidence === CERTAIN ? "cell-miss cell-sure" : "cell-miss") : "cell-none"} title={a ? `${a.chosen ?? "No answer"}${a.confidence ? ` · ${CONFIDENCE_LEVELS[a.confidence - 1].toLowerCase()}` : ""}` : "No answer"}>
 												{a ? (a.correct ? "✓" : "✗") : "—"}
+												{a?.confidence ? <span className="conf-letter">{confidenceLetter(a.confidence)}</span> : null}
 											</td>
 										))}
 									</tr>
@@ -55,7 +57,7 @@ export default async function SessionResultsPage({ params }: PageProps<"/coach/s
 				) : (
 					<p className="hint">No one joined this session.</p>
 				)}
-				<p className="hint">✓ right · ✗ wrong (hover to see their pick) · — no answer</p>
+				<p className="hint">✓ right · ✗ wrong · — no answer. Letters show how sure they said they were: C certain · F fairly sure · G guessing. Outlined = certain but wrong. Hover a cell for their pick.</p>
 			</section>
 			<section className="panel">
 				<div className="meta">Questions</div>
@@ -66,7 +68,7 @@ export default async function SessionResultsPage({ params }: PageProps<"/coach/s
 							<li key={i}>
 								<div className="q">Q{i + 1}. {q.prompt}</div>
 								<div>Answer: <strong>{q.answer}</strong> · {correctOn(i)} of {players.length} right</div>
-								{misses.length > 0 && <div className="hint">Missed: {misses.map((p) => `${p.name} (${p.answers[i]!.chosen})`).join(", ")}</div>}
+								{misses.length > 0 && <div className="hint">Missed: {misses.map((p) => `${p.name} (${p.answers[i]!.chosen}${p.answers[i]!.confidence === CERTAIN ? ", certain" : ""})`).join(", ")}</div>}
 							</li>
 						);
 					})}

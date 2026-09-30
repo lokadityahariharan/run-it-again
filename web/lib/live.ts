@@ -1,11 +1,11 @@
 import "server-only";
 import { randomInt } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { QuizError, recordAnswer } from "./attempts";
+import { QuizError, recordAnswer, setConfidence } from "./attempts";
 import { check, must } from "./db";
 import { acceptsAnswers, answerMsLeft, transition, type HostView, type LiveAction, type LivePosition, type LiveStatus, type PlayerView } from "./liveState";
 import type { Session } from "./session";
-import type { ClipRef, Question } from "./types";
+import { CERTAIN, type ClipRef, type Confidence, type Question } from "./types";
 
 const ACTIVE_HOURS = 3;
 const UNIQUE_VIOLATION = "23505";
@@ -33,9 +33,9 @@ async function participants(db: SupabaseClient, id: string): Promise<{ id: strin
 	return check(await db.from("quiz_attempts").select("id, member_id, score, total").eq("live_session_id", id), "participants") ?? [];
 }
 
-async function answersFor(db: SupabaseClient, attemptIds: string[], index?: number): Promise<{ attempt_id: string; question_idx: number; chosen: string | null; is_correct: boolean }[]> {
+async function answersFor(db: SupabaseClient, attemptIds: string[], index?: number): Promise<{ attempt_id: string; question_idx: number; chosen: string | null; is_correct: boolean; confidence: number | null }[]> {
 	if (!attemptIds.length) return [];
-	let query = db.from("answers").select("attempt_id, question_idx, chosen, is_correct").in("attempt_id", attemptIds);
+	let query = db.from("answers").select("attempt_id, question_idx, chosen, is_correct, confidence").in("attempt_id", attemptIds);
 	if (index !== undefined) query = query.eq("question_idx", index);
 	return check(await query, "answers") ?? [];
 }
@@ -122,6 +122,16 @@ export async function submitLiveAnswer(db: SupabaseClient, input: { id: string; 
 	return { accepted: counted === input.choice, answered };
 }
 
+/** "How sure were you?" for a live answer already locked in. Only until answers close. */
+export async function rateLiveAnswer(db: SupabaseClient, input: { id: string; session: Session; index: number; confidence: Confidence }): Promise<boolean> {
+	const row = await getRow(db, input.id, input.session.orgId);
+	if (row.current_question !== input.index || !acceptsAnswers(row.status, row.phase_started_at)) return false;
+	const { data: attempt } = await db.from("quiz_attempts").select("id").eq("live_session_id", input.id).eq("member_id", input.session.memberId).maybeSingle();
+	if (!attempt) return false;
+	await setConfidence(db, attempt.id, input.index, input.confidence);
+	return true;
+}
+
 export async function hostView(db: SupabaseClient, input: { id: string; orgId: string; sign: Signer }): Promise<HostView> {
 	const row = await getRow(db, input.id, input.orgId);
 	const people = await participants(db, input.id);
@@ -157,6 +167,7 @@ export async function hostView(db: SupabaseClient, input: { id: string; orgId: s
 						detail: question.detail,
 						split: question.choices.map((choice) => ({ choice, count: current.filter((a) => a.chosen === choice).length })),
 						noAnswer: Math.max(0, people.length - current.length),
+						sureButWrong: current.filter((a) => !a.is_correct && a.confidence === CERTAIN).length,
 						evidence: await input.sign(question.evidence),
 					}
 				: null,
@@ -179,6 +190,7 @@ export async function playerView(db: SupabaseClient, input: { id: string; sessio
 		// Choices appear on phones only once answers open.
 		question: question && { index: row.current_question, total: row.questions.length, type: question.type, prompt: question.prompt, choices: row.status === "watching" ? [] : question.choices },
 		myChoice: mine?.chosen ?? null,
+		myConfidence: (mine?.confidence as Confidence | null) ?? null,
 		reveal: question && row.status === "reveal" ? { answer: question.answer, correct: mine?.is_correct ?? false, detail: question.detail } : null,
 		final: row.status === "finished" && attempt ? { score: attempt.score ?? 0, total: attempt.total } : null,
 	};

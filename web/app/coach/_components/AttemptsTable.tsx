@@ -15,6 +15,7 @@ export default function AttemptsTable({ rows, showPlayer = true }: { rows: Attem
 						<th>Opponent</th>
 						<th>Style</th>
 						<th>Score</th>
+						<th />
 					</tr>
 				</thead>
 				<tbody>
@@ -30,6 +31,7 @@ export default function AttemptsTable({ rows, showPlayer = true }: { rows: Attem
 									{a.score}/{unfinished ? a.answered : a.total}
 									{unfinished && <span className="tag">stopped at {a.answered} of {a.total}</span>}
 								</td>
+								<td><Link href={`/coach/quizzes/${a.id}`}>Answers</Link></td>
 							</tr>
 						);
 					})}

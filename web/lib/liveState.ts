@@ -1,4 +1,4 @@
-import { ANSWER_SECONDS, type ClipRef, type QuestionType } from "./types";
+import { ANSWER_SECONDS, type ClipRef, type Confidence, type QuestionType } from "./types";
 
 /**
  * Live session flow (spec §2):
@@ -70,7 +70,7 @@ export interface HostView {
 	msLeft: number | null;
 	question: (LiveQuestionBase & { clip: ClipRef | null }) | null;
 	/** Only once revealed: the answer and an anonymous count per choice. */
-	reveal: { answer: string; detail: string; split: { choice: string; count: number }[]; noAnswer: number; evidence: ClipRef | null } | null;
+	reveal: { answer: string; detail: string; split: { choice: string; count: number }[]; noAnswer: number; sureButWrong: number; evidence: ClipRef | null } | null;
 	/** Only when finished: team-level results, no names. */
 	summary: { averagePercent: number; questions: { prompt: string; percentCorrect: number }[] } | null;
 }
@@ -83,6 +83,7 @@ export interface PlayerView {
 	msLeft: number | null;
 	question: LiveQuestionBase | null;
 	myChoice: string | null; // what I picked for the current question
+	myConfidence: Confidence | null;
 	reveal: { answer: string; correct: boolean; detail: string } | null;
 	final: { score: number; total: number } | null;
 }

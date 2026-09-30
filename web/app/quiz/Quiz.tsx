@@ -4,15 +4,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { answerQuestion } from "@/app/actions";
-import { AnswerButtons, TimerBar, useCountdown } from "@/app/components/Answers";
+import { AnswerButtons, calibrationNote, ConfidencePicker, TimerBar, useCountdown } from "@/app/components/Answers";
 import ClipVideo, { ReviewClip, type ClipVideoHandle } from "@/app/components/ClipVideo";
-import { ANSWER_SECONDS, type PublicQuestion, type Reveal } from "@/lib/types";
+import { ANSWER_SECONDS, CERTAIN, type Confidence, type PublicQuestion, type Reveal } from "@/lib/types";
 
-type Phase = "watching" | "answering" | "checking" | "revealed";
+type Phase = "watching" | "answering" | "rating" | "checking" | "revealed";
 
 interface Result {
 	question: PublicQuestion;
 	chosen: string | null; // null = ran out of time
+	confidence: Confidence | null;
 	reveal: Reveal;
 }
 
@@ -56,24 +57,34 @@ function QuestionCard({ attemptId, index, question, muted, last, onNext }: { att
 	const clip = question.clip;
 	const [phase, setPhase] = useState<Phase>(clip?.url ? "watching" : "answering");
 	const [chosen, setChosen] = useState<string | null>(null);
+	const [confidence, setConfidence] = useState<Confidence | null>(null);
 	const [reveal, setReveal] = useState<Reveal | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [showEvidence, setShowEvidence] = useState(false);
 	const video = useRef<ClipVideoHandle>(null);
 	const openedAt = useRef<number | null>(null);
+	const answerMs = useRef<number | null>(null);
 	const isPrediction = Boolean(clip?.pause);
 
 	const msLeft = useCountdown(phase === "answering" ? ANSWER_SECONDS * 1000 : null, () => choose(null));
 
-	async function choose(choice: string | null) {
+	// Picking stops the clock; then "How sure are you?" before the answer is checked.
+	function choose(choice: string | null) {
 		if (phase !== "answering") return;
 		setChosen(choice);
+		answerMs.current = openedAt.current == null ? null : performance.now() - openedAt.current;
+		if (choice === null) submit(null, null); // time ran out: nothing to rate
+		else setPhase("rating");
+	}
+
+	async function submit(choice: string | null, rating: Confidence | null) {
+		setConfidence(rating);
 		setPhase("checking");
-		const ms = openedAt.current == null ? null : performance.now() - openedAt.current;
-		const result = await answerQuestion(attemptId, index, choice, ms);
+		const result = await answerQuestion(attemptId, index, choice, answerMs.current, rating);
 		if (!result.ok) {
 			setError(result.error);
 			setChosen(null);
+			setConfidence(null);
 			setPhase("answering"); // let them try again
 			return;
 		}
@@ -91,13 +102,15 @@ function QuestionCard({ attemptId, index, question, muted, last, onNext }: { att
 	}
 
 	function next() {
-		if (reveal) onNext({ question, chosen, reveal });
+		if (reveal) onNext({ question, chosen, confidence, reveal });
 	}
 
 	const onKey = useEffectEvent((event: KeyboardEvent) => {
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
 		const choice = question.choices[Number(event.key) - 1];
+		const rating = Number(event.key);
 		if (phase === "answering" && choice) choose(choice);
+		else if (phase === "rating" && (rating === 1 || rating === 2 || rating === 3)) submit(chosen, rating);
 		else if (phase === "revealed" && event.key === "Enter") next();
 	});
 	useEffect(() => {
@@ -128,6 +141,8 @@ function QuestionCard({ attemptId, index, question, muted, last, onNext }: { att
 
 			{phase !== "watching" && <AnswerButtons choices={question.choices} answer={reveal?.answer ?? null} chosen={chosen} disabled={phase !== "answering"} onChoose={choose} />}
 
+			{phase === "rating" && <ConfidencePicker onPick={(rating) => submit(chosen, rating)} />}
+
 			{error && <p className="feedback error-text">{error}</p>}
 
 			{reveal && (
@@ -136,6 +151,7 @@ function QuestionCard({ attemptId, index, question, muted, last, onNext }: { att
 						{reveal.correct ? "Correct." : chosen === null ? `Time. The answer is ${reveal.answer}.` : `No. The answer is ${reveal.answer}.`}
 					</div>
 					<div>{reveal.detail}</div>
+					{calibrationNote(reveal.correct, confidence) && <div className="calibration">{calibrationNote(reveal.correct, confidence)}</div>}
 					{reveal.evidence?.url && !showEvidence && (
 						<div className="next-row"><button className="button secondary small" type="button" onClick={() => setShowEvidence(true)}>Watch an example</button></div>
 					)}
@@ -149,6 +165,12 @@ function QuestionCard({ attemptId, index, question, muted, last, onNext }: { att
 	);
 }
 
+/** Review order: confident misses, other misses, lucky guesses, then the rest. */
+function rank(r: Result): number {
+	if (!r.reveal.correct) return r.confidence === CERTAIN ? 0 : 1;
+	return r.confidence === 1 ? 2 : 3;
+}
+
 function Summary({ team, results, signedIn, onAgain }: { team: string; results: Result[]; signedIn: boolean; onAgain: () => void }) {
 	const [open, setOpen] = useState<number | null>(null);
 	const score = results.filter((r) => r.reveal.correct).length;
@@ -158,7 +180,7 @@ function Summary({ team, results, signedIn, onAgain }: { team: string; results: 
 			<div className="meta">{team} · Session complete</div>
 			<h2>{score} / {results.length}</h2>
 			<p className="hint">
-				{percent}% correct. Missed questions are listed first.
+				{percent}% correct. Misses you were certain about are listed first.
 				{signedIn ? " Your score is saved for your coach." : " Sign in with your team code to save scores."}
 			</p>
 			<div className="row next-row">
@@ -168,7 +190,7 @@ function Summary({ team, results, signedIn, onAgain }: { team: string; results: 
 			<ol className="review">
 				{results
 					.map((result, i) => ({ result, i }))
-					.sort((a, b) => Number(a.result.reveal.correct) - Number(b.result.reveal.correct) || a.i - b.i)
+					.sort((a, b) => rank(a.result) - rank(b.result) || a.i - b.i)
 					.map(({ result, i }) => {
 						const clip = result.question.clip ?? result.reveal.evidence;
 						return (
@@ -179,6 +201,8 @@ function Summary({ team, results, signedIn, onAgain }: { team: string; results: 
 								</div>
 								<div>
 									{result.reveal.correct ? `You said ${result.chosen}.` : `You said ${result.chosen ?? "nothing (time ran out)"}; the answer is ${result.reveal.answer}.`} {result.reveal.detail}
+									{!result.reveal.correct && result.confidence === CERTAIN && <span className="tag">you were certain</span>}
+									{result.reveal.correct && result.confidence === 1 && <span className="tag">guessed</span>}
 								</div>
 								{clip?.url && (open === i ? <ReviewClip clip={clip} /> : <button className="button secondary small" type="button" onClick={() => setOpen(i)}>Watch clip</button>)}
 							</li>

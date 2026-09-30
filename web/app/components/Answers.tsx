@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useState } from "react";
-import { ANSWER_SECONDS } from "@/lib/types";
+import { ANSWER_SECONDS, CONFIDENCE_LEVELS, type Confidence } from "@/lib/types";
 
 /**
  * Counts down from `startMs` (re-synced whenever a new value arrives, e.g.
@@ -59,4 +59,28 @@ export function AnswerButtons({ choices, answer, chosen, disabled, onChoose, cou
 			})}
 		</div>
 	);
+}
+
+/** "How sure are you?" asked after picking, before the answer is revealed. */
+export function ConfidencePicker({ onPick, disabled }: { onPick: (confidence: Confidence) => void; disabled?: boolean }) {
+	return (
+		<div className="confidence" role="group" aria-label="How sure are you?">
+			<div className="meta">How sure are you?</div>
+			<div className="confidence-buttons">
+				{CONFIDENCE_LEVELS.map((label, i) => (
+					<button key={label} type="button" className="button secondary" disabled={disabled} onClick={() => onPick((i + 1) as Confidence)}>
+						<span className="key">{i + 1}</span> {label}
+					</button>
+				))}
+			</div>
+		</div>
+	);
+}
+
+/** A nudge that matches how sure they were to whether they were right. */
+export function calibrationNote(correct: boolean, confidence: Confidence | null): string | null {
+	if (confidence === null) return null;
+	if (!correct && confidence === 3) return "You were certain on this one. Worth rewatching.";
+	if (correct && confidence === 1) return "Right, but you were guessing. Lock this one in.";
+	return null;
 }

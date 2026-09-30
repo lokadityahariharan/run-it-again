@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { answerLive, joinLiveSession } from "@/app/actions";
-import { AnswerButtons, TimerBar, useCountdown } from "@/app/components/Answers";
+import { answerLive, joinLiveSession, rateLive } from "@/app/actions";
+import { AnswerButtons, calibrationNote, ConfidencePicker, TimerBar, useCountdown } from "@/app/components/Answers";
 import type { PlayerView } from "@/lib/liveState";
+import { CONFIDENCE_LEVELS, type Confidence } from "@/lib/types";
 import { useLiveView } from "../useLiveView";
 
 /** A player's phone during a live session: answer buttons, timer, and only their own result. */
 export default function LivePlayer({ id }: { id: string }) {
 	const [sending, setSending] = useState<string | null>(null);
 	const [message, setMessage] = useState<string | null>(null);
+	const [rating, setRating] = useState(false);
 	const joining = useRef(false);
 
 	const { view, error, refresh } = useLiveView<PlayerView>(id, "player");
@@ -36,6 +38,14 @@ export default function LivePlayer({ id }: { id: string }) {
 		else setMessage(null);
 		await refresh();
 		setSending(null);
+	}
+
+	async function rate(confidence: Confidence) {
+		if (!view?.question || rating) return;
+		setRating(true);
+		await rateLive(id, view.question.index, confidence);
+		await refresh();
+		setRating(false);
 	}
 
 	if (!view) return <section className="panel empty"><p>{error ?? "Connecting…"}</p></section>;
@@ -75,7 +85,10 @@ export default function LivePlayer({ id }: { id: string }) {
 						onChoose={choose}
 					/>
 					<div className="feedback" aria-live="polite">
-						{view.status === "answering" && view.myChoice && <div className="verdict">Locked in. Watch the screen for the answer.</div>}
+						{view.status === "answering" && view.myChoice && !view.myConfidence && <ConfidencePicker onPick={rate} disabled={rating} />}
+						{view.status === "answering" && view.myChoice && view.myConfidence && (
+							<div className="verdict">Locked in ({CONFIDENCE_LEVELS[view.myConfidence - 1].toLowerCase()}). Watch the screen for the answer.</div>
+						)}
 						{view.status === "answering" && !view.myChoice && msLeft === 0 && <div className="verdict miss">Time&apos;s up.</div>}
 						{view.reveal && (
 							<>
@@ -83,6 +96,7 @@ export default function LivePlayer({ id }: { id: string }) {
 									{view.reveal.correct ? "Correct." : view.myChoice ? `No. It's ${view.reveal.answer}.` : `No answer. It's ${view.reveal.answer}.`}
 								</div>
 								<div>{view.reveal.detail}</div>
+								{calibrationNote(view.reveal.correct, view.myConfidence) && <div className="calibration">{calibrationNote(view.reveal.correct, view.myConfidence)}</div>}
 							</>
 						)}
 						{message && <div className="error-text">{message}</div>}

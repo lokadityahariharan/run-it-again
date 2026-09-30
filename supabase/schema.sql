@@ -119,13 +119,14 @@ create index if not exists quiz_attempts_org_started on quiz_attempts (org_id, s
 create table if not exists answers (
 	attempt_id uuid not null references quiz_attempts on delete cascade,
 	question_idx int not null,
-	question_type text not null,       -- 'name_play_type' | 'name_player' | 'predict_action' | 'stat_*'
+	question_type text not null,       -- 'name_play_type' | 'name_player' | 'predict_action' | 'name_read' | 'stat_*'
 	fact_key text not null,            -- tendency tested, e.g. 'player:Darren Rubin:top_action'
 	clip_id text references clips on delete set null,
 	chosen text,                       -- null = timed out
 	correct_answer text not null,
 	is_correct boolean not null,
 	answered_ms int,
+	confidence smallint check (confidence between 1 and 3), -- 1 guessing, 2 fairly sure, 3 certain; null = skipped
 	primary key (attempt_id, question_idx)
 );
 create index if not exists answers_fact on answers (fact_key);
@@ -133,6 +134,7 @@ create index if not exists answers_fact on answers (fact_key);
 -- Upgrades for databases created before M2 (no-ops on a fresh install) -------------
 
 alter table quiz_attempts add column if not exists questions jsonb not null default '[]';
+alter table answers add column if not exists confidence smallint check (confidence between 1 and 3);
 alter table live_sessions add column if not exists phase_started_at timestamptz;
 alter table live_sessions drop constraint if exists live_sessions_status_check;
 alter table live_sessions add constraint live_sessions_status_check check (status in ('lobby', 'watching', 'answering', 'reveal', 'finished'));

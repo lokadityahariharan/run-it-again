@@ -63,7 +63,7 @@ describe("generateQuiz", () => {
 		const team = all.find((q) => q.type === "stat_team_top_action");
 		expect(team?.answer).toBe("Spot Up"); // 7 Spot Up vs 6 P&R BH
 		for (const q of all.filter((q) => q.type === "stat_true_false")) {
-			const claimsTop = q.prompt.includes("P&R BH is #12 Darren Rubin") || q.prompt.includes("Spot Up is #9 Sam Adams");
+			const claimsTop = q.prompt.includes("Darren Rubin's most common action is P&R BH") || q.prompt.includes("Sam Adams's most common action is Spot Up");
 			expect(q.answer).toBe(claimsTop ? "True" : "False");
 		}
 	});
@@ -102,6 +102,42 @@ describe("generateQuiz", () => {
 		const questions = generateQuiz(TEAM, fixture().slice(0, 2), games, { count: 15, rng: seededRng(1) });
 		expect(questions.length).toBeLessThan(15);
 		checkWellFormed(questions);
+	});
+
+	it("asks how a player plays an action, from the Synergy details", () => {
+		// Rubin rejects ball screens 4 of 6 times; Adams catches and shoots 3 of 3 (under the 4-read minimum).
+		const reject = "4 Darren Rubin > P&R Ball Handler > High P&R > Go Away from Pick > To Basket > Make 2 Pts";
+		const drive = "4 Darren Rubin > P&R Ball Handler > Right P&R > Side > Dribble Off Pick > To Basket > Miss 2 Pts";
+		const film = [
+			...Array.from({ length: 4 }, () => clip("Darren Rubin", "P&R BH", { synergy_string: reject })),
+			...Array.from({ length: 2 }, () => clip("Darren Rubin", "P&R BH", { synergy_string: drive })),
+			...Array.from({ length: 3 }, () => clip("Sam Adams", "Spot Up", { synergy_string: "1 Sam Adams > Spot-Up > No Dribble Jumper > Open > Long/3pt > Miss 3 Pts" })),
+		];
+		const byKey = new Map(film.map((c) => [c.video_key, c]));
+		const all = Array.from({ length: 40 }, (_, seed) => generateQuiz(TEAM, film, games, { count: 10, rng: seededRng(seed) })).flat();
+
+		const tendencies = all.filter((q) => q.type === "stat_player_read");
+		expect(tendencies.length).toBeGreaterThan(0);
+		for (const q of tendencies) {
+			expect(q.prompt).not.toContain("Sam Adams"); // not enough film yet
+			if (q.prompt.startsWith("When #12 Darren Rubin gets a ball screen")) expect(q.answer).toBe("Rejects the screen");
+			if (q.prompt.includes("ball screens usually come")) expect(q.answer).toBe("High (top of the key)");
+			expect(q.detail).not.toMatch(/make|miss/i);
+		}
+
+		const watched = all.filter((q) => q.type === "name_read");
+		expect(watched.length).toBeGreaterThan(0);
+		for (const q of watched) {
+			const source = byKey.get(q.clip!.videoKey)!;
+			if (q.prompt.startsWith("Ball screen for")) expect(q.answer).toBe(source.synergy_string === reject ? "Rejects the screen" : "Uses it and drives");
+			if (q.prompt.includes("catches it spotting up")) expect(q.answer).toBe("Catches and shoots");
+			expect(q.choices).toContain(q.answer);
+		}
+	});
+
+	it("never mentions outcomes in feedback", () => {
+		const film = [clip("Darren Rubin", "P&R BH", { synergy_string: "4 Darren Rubin > P&R Ball Handler > High P&R > Go Away from Pick > To Basket > Make 2 Pts" })];
+		for (const q of generateQuiz(TEAM, film, games, { count: 5, rng: seededRng(2) })) expect(q.detail).not.toMatch(/make|miss|scored|turnover/i);
 	});
 
 	it("labels clips with date, half, and clock", () => {

@@ -130,6 +130,7 @@ export default function LiveHost({ id, joinUrl }: { id: string; joinUrl: string 
 							<div className="verdict right">{view.reveal.answer}</div>
 							<div>{view.reveal.detail}</div>
 							{view.reveal.noAnswer > 0 && <div className="hint">{view.reveal.noAnswer} didn&apos;t answer in time.</div>}
+							{view.reveal.sureButWrong > 0 && <div className="calibration">{view.reveal.sureButWrong} {view.reveal.sureButWrong === 1 ? "was" : "were"} certain and still missed it. Worth a rewatch.</div>}
 							{view.reveal.evidence?.url && (showEvidence ? <ReviewClip clip={view.reveal.evidence} /> : <div className="next-row"><button className="button secondary small" type="button" onClick={() => setShowEvidence(true)}>Show an example</button></div>)}
 							<div className="next-row">
 								<button className="button" type="button" disabled={busy} onClick={() => move("next")}>{isLast ? "Finish" : "Next question"}</button>

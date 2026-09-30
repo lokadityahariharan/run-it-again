@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { must } from "./db";
 import { grade } from "./grading";
-import type { Question, Reveal } from "./types";
+import { isConfidence, type Confidence, type Question, type Reveal } from "./types";
 
 export class QuizError extends Error {}
 
@@ -25,7 +25,7 @@ export async function createSoloAttempt(db: SupabaseClient, input: { orgId: stri
  * Record a solo answer (null = timed out) and return the reveal. Answering the
  * same question twice returns the first answer's result instead of re-scoring.
  */
-export async function answerSolo(db: SupabaseClient, input: { attemptId: string; index: number; choice: string | null; ms: number | null; memberId: string | null }): Promise<{ question: Question; reveal: Reveal }> {
+export async function answerSolo(db: SupabaseClient, input: { attemptId: string; index: number; choice: string | null; ms: number | null; memberId: string | null; confidence?: Confidence | null }): Promise<{ question: Question; reveal: Reveal }> {
 	const { data: attempt } = await db.from("quiz_attempts").select("id, member_id, mode, questions").eq("id", input.attemptId).maybeSingle();
 	if (!attempt || attempt.mode !== "solo") throw new QuizError("Quiz not found. Start a new one.");
 	if (attempt.member_id && attempt.member_id !== input.memberId) throw new QuizError("This quiz belongs to someone else.");
@@ -33,7 +33,14 @@ export async function answerSolo(db: SupabaseClient, input: { attemptId: string;
 	if (!question) throw new QuizError("No such question.");
 	if (input.choice !== null && !question.choices.includes(input.choice)) throw new QuizError("That isn't one of the choices.");
 	const choice = await recordAnswer(db, input.attemptId, input.index, question, input.choice, input.ms);
+	if (choice !== null && choice === input.choice && isConfidence(input.confidence)) await setConfidence(db, input.attemptId, input.index, input.confidence);
 	return { question, reveal: grade(question, choice) };
+}
+
+/** Record "how sure" for an answer. Only the first rating counts. */
+export async function setConfidence(db: SupabaseClient, attemptId: string, index: number, confidence: Confidence): Promise<void> {
+	const { error } = await db.from("answers").update({ confidence }).eq("attempt_id", attemptId).eq("question_idx", index).is("confidence", null);
+	if (error) throw new Error(`confidence: ${error.message}`);
 }
 
 /** Returns the choice that counts: this one, or the earlier one if already answered. */

@@ -92,6 +92,39 @@ table.grid td:first-child, table.grid th:first-child { text-align: left; white-s
 tfoot td { font-weight: 700; border-top: 2px solid var(--ink); }
 td a { color: var(--accent-dark); font-weight: 600; }
 
+/* Weak spots */
+.spots td { vertical-align: middle; }
+.nowrap { white-space: nowrap; }
+.pct-low, .pct-mid, .pct-ok { font-weight: 700; }
+.pct-low { color: var(--accent-dark); }
+.pct-mid { color: #8a5a00; }
+.pct-ok { color: var(--green); }
+.clip-list { display: grid; gap: 8px; min-width: 150px; }
+.clip-list .video-wrap { margin: 0; min-width: 260px; }
+
+/* Settings */
+.settings select { max-width: 420px; }
+label.check { display: flex; gap: 8px; align-items: center; font: 15px var(--sans); text-transform: none; letter-spacing: 0; margin: 14px 0; }
+label.check input { width: 18px; height: 18px; }
+.saved-text { color: var(--green); font: 600 14px var(--sans); }
+
+/* Trend chart: one series, accent line, recessive grid */
+.trend-plot { position: relative; }
+.trend svg { width: 100%; height: auto; display: block; overflow: visible; }
+.trend-grid { stroke: var(--line); stroke-width: 1; }
+.trend-axis { fill: var(--muted); font: 11px var(--sans); }
+.trend-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trend-dot { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
+.trend-end { fill: var(--ink); font: 700 13px var(--sans); }
+.trend-crosshair { stroke: var(--muted); stroke-width: 1; }
+.trend-hit { fill: transparent; cursor: pointer; outline: none; }
+.trend-hit:focus-visible { stroke: var(--ink); stroke-width: 2; }
+.trend-tip { position: absolute; transform: translate(-50%, calc(-100% - 14px)); background: var(--ink); color: #fff; font: 12px/1.4 var(--sans); padding: 6px 9px; white-space: nowrap; pointer-events: none; display: grid; }
+.trend-tip strong { font-size: 14px; }
+.trend-tip span { color: #c9d1d8; }
+.trend-table { margin-top: 10px; font: 13px var(--sans); }
+.trend-table summary { cursor: pointer; color: var(--muted); }
+
 /* Coach dashboard */
 .codes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
 .code-card { border: 1px solid var(--line); padding: 16px; background: #fff; }
@@ -140,6 +173,15 @@ details.remove form { margin-top: 8px; }
 .answers button.picked { background: #f5e7d8; border-width: 2px; }
 .answers button .choice { flex: 1; }
 .answers button .count { font: 700 20px var(--sans); color: var(--ink); }
+
+/* Confidence */
+.confidence { margin-top: 16px; }
+.confidence-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.confidence-buttons .button { font: 600 16px var(--sans); padding: 14px 8px; }
+.confidence-buttons .key { font: 700 11px var(--sans); color: var(--muted); margin-right: 4px; }
+.calibration { margin-top: 6px; font: 600 14px/1.45 var(--sans); color: #6b4a00; }
+.cell-sure { outline: 2px solid var(--accent-dark); outline-offset: -2px; }
+.conf-letter { display: inline-block; margin-left: 3px; font: 700 10px var(--sans); color: var(--ink); opacity: .75; vertical-align: super; }
 
 /* Live */
 .lobby { text-align: center; padding: 20px 0; }

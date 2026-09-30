@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { removeMember, rotateCode } from "@/app/actions";
+import { removeMember, rotateCode, updateTeamSettings } from "@/app/actions";
 import { requireCoach } from "@/lib/auth";
 import { adminDb, check } from "@/lib/db";
-import { accuracy, listAttempts, type AttemptRow } from "@/lib/results";
+import { getOrg, listTeams } from "@/lib/film";
+import { accuracy, confidenceRows, listAttempts, type AttemptRow } from "@/lib/results";
 import AttemptsTable from "./_components/AttemptsTable";
 import { pct, when } from "./_components/format";
 
@@ -10,11 +11,16 @@ export default async function CoachPage({ searchParams }: PageProps<"/coach">) {
 	const session = await requireCoach();
 	const params = await searchParams;
 	const db = adminDb();
-	const [{ data: codes }, members, { rows: attempts }] = await Promise.all([
+	const org = await getOrg(session.orgId);
+	const [{ data: codes }, members, { rows: attempts }, teams, rated] = await Promise.all([
 		db.from("org_codes").select("player_code, coach_code").eq("org_id", session.orgId).maybeSingle(),
 		db.from("members").select("id, display_name, role").eq("org_id", session.orgId).order("display_name").then((r) => check(r, "members") ?? []),
 		listAttempts(db, session.orgId, { all: true }),
+		listTeams({ ...org, self_scout_enabled: false }), // opponents only for "upcoming"
+		confidenceRows(db, session.orgId),
 	]);
+	const sureMisses = new Map<string, number>();
+	for (const r of rated) if (r.confidence === 3 && !r.correct) sureMisses.set(r.memberId, (sureMisses.get(r.memberId) ?? 0) + 1);
 
 	const byMember = new Map<string, AttemptRow[]>();
 	for (const a of attempts) byMember.set(a.memberId, [...(byMember.get(a.memberId) ?? []), a]);
@@ -29,7 +35,7 @@ export default async function CoachPage({ searchParams }: PageProps<"/coach">) {
 				<div className="table-wrap">
 					<table>
 						<thead>
-							<tr><th>Name</th><th>Quizzes</th><th>Solo accuracy</th><th>Live accuracy</th><th>Last quiz</th><th /></tr>
+							<tr><th>Name</th><th>Quizzes</th><th>Solo accuracy</th><th>Live accuracy</th><th title="Answers they said they were certain about, but got wrong">Certain but wrong</th><th>Last quiz</th><th /></tr>
 						</thead>
 						<tbody>
 							{members.map((m) => {
@@ -43,6 +49,7 @@ export default async function CoachPage({ searchParams }: PageProps<"/coach">) {
 										<td>{mine.length}</td>
 										<td>{pct(accuracy(mine.filter((a) => a.mode === "solo")))}</td>
 										<td>{pct(accuracy(mine.filter((a) => a.mode === "live")))}</td>
+										<td>{sureMisses.get(m.id) ?? 0}</td>
 										<td>{mine[0] ? `${when(mine[0].startedAt)} · ${mine[0].team}` : "—"}</td>
 										<td>
 											{m.id !== session.memberId && (
@@ -73,6 +80,25 @@ export default async function CoachPage({ searchParams }: PageProps<"/coach">) {
 					<Link className="button secondary small" href="/coach/quizzes">See all quizzes</Link>
 				</div>
 				<AttemptsTable rows={attempts.slice(0, 10)} />
+			</section>
+
+			<section className="panel">
+				<div className="meta">Settings</div>
+				<h2 className="page-title">Team settings</h2>
+				{params.saved && <p className="saved-text">Saved.</p>}
+				{params.error === "team" && <p className="error-text">Pick an opponent from the list.</p>}
+				<form action={updateTeamSettings} className="settings">
+					<label htmlFor="upcoming">Upcoming opponent</label>
+					<select id="upcoming" name="upcoming" defaultValue={org.upcoming_opponent ?? ""}>
+						<option value="">None (first team with video)</option>
+						{teams.map((t) => <option key={t.name} value={t.name}>{t.name}{t.videoClips ? "" : " (stats only)"}</option>)}
+					</select>
+					<p className="hint">The default team for solo quizzes, live sessions, and weak spots.</p>
+					<label className="check">
+						<input type="checkbox" name="selfScout" defaultChecked={org.self_scout_enabled} /> Self-scout: let players quiz on {org.home_team}&apos;s own possessions
+					</label>
+					<button className="button small" type="submit">Save settings</button>
+				</form>
 			</section>
 
 			<section className="panel">
