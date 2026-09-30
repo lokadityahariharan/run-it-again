@@ -239,7 +239,7 @@ Built in M4 (2026-09-29):
 ## 11. Open questions
 
 1. ~~Video hosting~~ — decided: Cloudflare R2 (§8).
-2. **Film sharing rights** (blocks sending the M1 demo outside the team): check whether Synergy's terms, and the conference's, allow sharing clips in a public demo, or whether the demo link must be private or use limited clips.
+2. ~~Film sharing rights~~ — resolved 2026-09-30: authorization obtained from Synergy for the project's use of the exported data and clips. Keep the written authorization on file, and check its scope before new uses (e.g. other schools, AI/ML training, which section 4.3 of Synergy's terms names separately).
 3. ~~Ingest language~~ — decided: Python (§9).
 4. **Pause-point tuning:** the offsets in §5.1 need playtesting on real clips.
 5. **Member list source:** coach-entered, or pre-filled from the home team's players in the exports (which misses players who haven't appeared on film yet).
