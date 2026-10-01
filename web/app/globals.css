@@ -183,6 +183,33 @@ details.remove form { margin-top: 8px; }
 .cell-sure { outline: 2px solid var(--accent-dark); outline-offset: -2px; }
 .conf-letter { display: inline-block; margin-left: 3px; font: 700 10px var(--sans); color: var(--ink); opacity: .75; vertical-align: super; }
 
+/* Leaderboard (projector + phones) */
+.board-screen { padding: 10px 0; }
+.scoreboard { list-style: none; margin: 14px 0; padding: 0; display: grid; gap: 8px; }
+.scoreboard li { display: grid; grid-template-columns: 56px minmax(0, 1.2fr) minmax(80px, 2fr) 120px; gap: 12px; align-items: center; background: #fff; border: 1px solid var(--line); padding: 12px 14px; font: 600 20px var(--sans); }
+.scoreboard li:first-child { border-color: var(--accent); }
+.sb-rank { color: var(--muted); font-size: 16px; }
+.sb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-streak { display: block; font: 600 12px var(--sans); color: var(--accent-dark); }
+.sb-bar { height: 10px; background: var(--paper); border-radius: 0 4px 4px 0; overflow: hidden; }
+.sb-bar span { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; }
+.sb-points { text-align: right; font-variant-numeric: tabular-nums; }
+.sb-gain { display: block; font: 600 12px var(--sans); color: var(--green); }
+.podium { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; align-items: end; margin: 18px 0 8px; text-align: center; }
+.podium-name { font: 700 clamp(16px, 2.4vw, 26px) var(--sans); margin-bottom: 4px; overflow-wrap: anywhere; }
+.podium-points { font: 600 14px var(--sans); color: var(--muted); margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.podium-block { background: var(--ink); color: #fff; font: 700 28px var(--serif); display: grid; place-items: center; border-radius: 4px 4px 0 0; }
+.podium-first .podium-block { height: 160px; background: var(--accent); }
+.podium-second .podium-block { height: 115px; }
+.podium-third .podium-block { height: 80px; }
+.standing { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin: 6px 0; font: 15px var(--sans); }
+.standing strong { font-size: 24px; color: var(--green); }
+.standing-final { font: 600 18px var(--sans); }
+@media (max-width: 720px) {
+	.scoreboard li { grid-template-columns: 44px minmax(0, 1fr) 90px; font-size: 16px; }
+	.sb-bar { display: none; }
+}
+
 /* Live */
 .lobby { text-align: center; padding: 20px 0; }
 .lobby h2 { font-size: clamp(32px, 5vw, 56px); }

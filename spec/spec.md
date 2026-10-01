@@ -37,11 +37,16 @@ Coaches also see a strip with **Host a live session** and **Results**.
 3. After answering, show the correct answer and replay the clip, or the rest of the clip for prediction questions.
 4. The end screen shows the score and lists missed questions with their clips.
 
-### Live session (Kahoot-style, private scores)
+### Live session (Kahoot-style, with a live leaderboard)
 1. The coach starts a session from the host screen (projector) and players join from their phones.
 2. **The projector** shows the clip and question. **Phones** show only the answer buttons and timer.
 3. **After each question, the projector shows** the correct answer, a replay of the clip, and an **anonymous answer split** (e.g. "60% P&R BH · 40% Handoff"). No names.
-4. Each phone shows only that player's own result. **There is no public leaderboard.**
+4. **Live leaderboard** (changed 2026-10-01; this was originally private scores):
+   - After each answer reveal, the next press shows the scoreboard: the top 5 by name with points, what each just earned, and streaks.
+   - The end of the session shows a podium (top 3) and full standings.
+   - Phones show "+850 · 3rd of 12 · 4,250 points" and the player's final place.
+   - **Points follow Kahoot's formula:** a correct answer earns 1,000 × (1 − time ÷ 20 s ÷ 2), so 1,000 instantly and 500 at the buzzer. Answer streaks add +100 per consecutive correct answer after the first, up to +500. Logic is in `web/lib/kahoot.ts`.
+   - Points only drive the live leaderboard. Coach dashboards still measure questions right.
    - Players reach the session from the home page or at `<site>/live`. Opening it joins them automatically.
    - The projector drives the pace. Answers open when the clip freezes or ends, and the answer is revealed when the 20 s timer ends or everyone has answered. Enter, space, →, or a presentation clicker advances.
    - The session state lives in the database. Supabase Realtime only tells phones "something changed" and they re-fetch, with polling every 3–4 s as a backup. A spoofed realtime message can't change anything.
@@ -232,7 +237,7 @@ Built in M4 (2026-09-29):
    - One opponent's clips uploaded.
    - A public demo link. No accounts: attempts are anonymous and not tracked.
 2. *(M2 and M3 built 2026-09-28; pending database upgrade and deploy)* **M2 — Teams and results:** orgs, team codes, members, saved attempts, and a basic per-player scores view.
-3. **M3 — Live sessions:** host screen, phone join, anonymous answer split, private per-player results.
+3. **M3 — Live sessions:** host screen, phone join, anonymous answer split, a Kahoot-style leaderboard (added after M3).
 4. *(done 2026-09-29)* **M4 — Coach insights:** weak spots by tendency, player trends, self-scout toggle, upcoming-opponent setting.
 5. **M5 — Multiple programs:** onboarding a second school, uploading its own Synergy exports, and a data isolation review.
 

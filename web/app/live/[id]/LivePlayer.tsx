@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { answerLive, joinLiveSession, rateLive } from "@/app/actions";
 import { AnswerButtons, calibrationNote, ConfidencePicker, TimerBar, useCountdown } from "@/app/components/Answers";
+import { ordinal } from "@/lib/kahoot";
 import type { PlayerView } from "@/lib/liveState";
 import { CONFIDENCE_LEVELS, type Confidence } from "@/lib/types";
 import { useLiveView } from "../useLiveView";
@@ -95,6 +96,12 @@ export default function LivePlayer({ id }: { id: string }) {
 								<div className={`verdict ${view.reveal.correct ? "right" : "miss"}`}>
 									{view.reveal.correct ? "Correct." : view.myChoice ? `No. It's ${view.reveal.answer}.` : `No answer. It's ${view.reveal.answer}.`}
 								</div>
+								{view.standing && (
+									<div className="standing">
+										<strong>{view.standing.lastPoints > 0 ? `+${view.standing.lastPoints.toLocaleString()}` : "+0"}</strong>
+										<span>{ordinal(view.standing.rank)} of {view.standing.of} · {view.standing.points.toLocaleString()} points{view.standing.streak >= 2 ? ` · ${view.standing.streak} in a row` : ""}</span>
+									</div>
+								)}
 								<div>{view.reveal.detail}</div>
 								{calibrationNote(view.reveal.correct, view.myConfidence) && <div className="calibration">{calibrationNote(view.reveal.correct, view.myConfidence)}</div>}
 							</>
@@ -107,8 +114,8 @@ export default function LivePlayer({ id }: { id: string }) {
 			{view.status === "finished" && (
 				<div className="empty">
 					<div className="meta">Session complete</div>
-					<h2>{view.final ? `${view.final.score} / ${view.final.total}` : "Thanks for playing."}</h2>
-					<p>Only you and your coach see this score.</p>
+					<h2>{view.standing ? `${ordinal(view.standing.rank)} place` : "Thanks for playing."}</h2>
+					{view.standing && <p className="standing-final">{view.standing.points.toLocaleString()} points · {view.final ? `${view.final.score} of ${view.final.total} right` : ""}</p>}
 					<Link className="button" href="/">Back to quizzes</Link>
 				</div>
 			)}

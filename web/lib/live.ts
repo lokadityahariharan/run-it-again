@@ -3,6 +3,7 @@ import { randomInt } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { QuizError, recordAnswer, setConfidence } from "./attempts";
 import { check, must } from "./db";
+import { standings, type Standing } from "./kahoot";
 import { acceptsAnswers, answerMsLeft, transition, type HostView, type LiveAction, type LivePosition, type LiveStatus, type PlayerView } from "./liveState";
 import type { Session } from "./session";
 import { CERTAIN, type ClipRef, type Confidence, type Question } from "./types";
@@ -29,13 +30,17 @@ async function getRow(db: SupabaseClient, id: string, orgId: string): Promise<Li
 	return data as LiveRow;
 }
 
-async function participants(db: SupabaseClient, id: string): Promise<{ id: string; member_id: string; score: number | null; total: number }[]> {
-	return check(await db.from("quiz_attempts").select("id, member_id, score, total").eq("live_session_id", id), "participants") ?? [];
+async function participants(db: SupabaseClient, id: string): Promise<{ id: string; member_id: string; score: number | null; total: number; name: string }[]> {
+	const rows = check(await db.from("quiz_attempts").select("id, member_id, score, total, member:members(display_name)").eq("live_session_id", id), "participants") ?? [];
+	return rows.map((r) => {
+		const member = (Array.isArray(r.member) ? r.member[0] : r.member) as { display_name: string } | null;
+		return { id: r.id, member_id: r.member_id, score: r.score, total: r.total, name: member?.display_name ?? "Removed player" };
+	});
 }
 
-async function answersFor(db: SupabaseClient, attemptIds: string[], index?: number): Promise<{ attempt_id: string; question_idx: number; chosen: string | null; is_correct: boolean; confidence: number | null }[]> {
+async function answersFor(db: SupabaseClient, attemptIds: string[], index?: number): Promise<{ attempt_id: string; question_idx: number; chosen: string | null; is_correct: boolean; confidence: number | null; answered_ms: number | null }[]> {
 	if (!attemptIds.length) return [];
-	let query = db.from("answers").select("attempt_id, question_idx, chosen, is_correct, confidence").in("attempt_id", attemptIds);
+	let query = db.from("answers").select("attempt_id, question_idx, chosen, is_correct, confidence, answered_ms").in("attempt_id", attemptIds);
 	if (index !== undefined) query = query.eq("question_idx", index);
 	return check(await query, "answers") ?? [];
 }
@@ -132,6 +137,17 @@ export async function rateLiveAnswer(db: SupabaseClient, input: { id: string; se
 	return true;
 }
 
+/**
+ * The live leaderboard. It counts questions up to the one being revealed (or
+ * all of them once finished), never the question still open.
+ */
+async function leaderboard(db: SupabaseClient, row: LiveRow, people: { id: string; name: string }[]): Promise<Standing[] | null> {
+	const through = row.status === "reveal" ? row.current_question : row.status === "finished" ? row.questions.length - 1 : row.current_question - 1;
+	if (through < 0 || row.status === "lobby") return null;
+	const answers = await answersFor(db, people.map((p) => p.id));
+	return standings(people, answers.map((a) => ({ attemptId: a.attempt_id, index: a.question_idx, correct: a.is_correct, ms: a.answered_ms })), through);
+}
+
 export async function hostView(db: SupabaseClient, input: { id: string; orgId: string; sign: Signer }): Promise<HostView> {
 	const row = await getRow(db, input.id, input.orgId);
 	const people = await participants(db, input.id);
@@ -172,12 +188,15 @@ export async function hostView(db: SupabaseClient, input: { id: string; orgId: s
 					}
 				: null,
 		summary,
+		leaderboard: row.status === "reveal" || row.status === "finished" ? await leaderboard(db, row, people) : null,
 	};
 }
 
 export async function playerView(db: SupabaseClient, input: { id: string; session: Session }): Promise<PlayerView> {
 	const row = await getRow(db, input.id, input.session.orgId);
 	const { data: attempt } = await db.from("quiz_attempts").select("id, score, total").eq("live_session_id", input.id).eq("member_id", input.session.memberId).maybeSingle();
+	const board = attempt && (row.status === "reveal" || row.status === "finished") ? await leaderboard(db, row, await participants(db, input.id)) : null;
+	const me = board?.find((s) => s.id === attempt?.id);
 	const inQuestion = row.status === "watching" || row.status === "answering" || row.status === "reveal";
 	const question = inQuestion ? row.questions[row.current_question] : null;
 	const mine = attempt && question ? (await answersFor(db, [attempt.id], row.current_question))[0] : undefined;
@@ -193,5 +212,6 @@ export async function playerView(db: SupabaseClient, input: { id: string; sessio
 		myConfidence: (mine?.confidence as Confidence | null) ?? null,
 		reveal: question && row.status === "reveal" ? { answer: question.answer, correct: mine?.is_correct ?? false, detail: question.detail } : null,
 		final: row.status === "finished" && attempt ? { score: attempt.score ?? 0, total: attempt.total } : null,
+		standing: me && board ? { points: me.points, lastPoints: me.lastPoints, streak: me.streak, rank: me.rank, of: board.length } : null,
 	};
 }

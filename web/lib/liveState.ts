@@ -1,3 +1,4 @@
+import type { Standing } from "./kahoot";
 import { ANSWER_SECONDS, type ClipRef, type Confidence, type QuestionType } from "./types";
 
 /**
@@ -71,8 +72,10 @@ export interface HostView {
 	question: (LiveQuestionBase & { clip: ClipRef | null }) | null;
 	/** Only once revealed: the answer and an anonymous count per choice. */
 	reveal: { answer: string; detail: string; split: { choice: string; count: number }[]; noAnswer: number; sureButWrong: number; evidence: ClipRef | null } | null;
-	/** Only when finished: team-level results, no names. */
+	/** Only when finished: how the room did on each question. */
 	summary: { averagePercent: number; questions: { prompt: string; percentCorrect: number }[] } | null;
+	/** Kahoot-style standings after a reveal and at the end (shown to the whole room). */
+	leaderboard: Standing[] | null;
 }
 
 export interface PlayerView {
@@ -86,4 +89,6 @@ export interface PlayerView {
 	myConfidence: Confidence | null;
 	reveal: { answer: string; correct: boolean; detail: string } | null;
 	final: { score: number; total: number } | null;
+	/** My place on the leaderboard, after a reveal and at the end. */
+	standing: { points: number; lastPoints: number; streak: number; rank: number; of: number } | null;
 }

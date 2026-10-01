@@ -48,7 +48,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 				<section className="panel path">
 					<div className="meta">Join live</div>
 					<h2>Answer with the room.</h2>
-					<p className="path-blurb">Your coach puts the clip on the big screen. You answer on your phone; only you and your coach see your score.</p>
+					<p className="path-blurb">Your coach puts the clip on the big screen. You answer on your phone; faster right answers earn more points, and the scoreboard goes up after every question.</p>
 					{session ? (
 						<>
 							<form action={joinLiveByCode}>

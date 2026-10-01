@@ -30,7 +30,7 @@ export default async function HostSetup({ searchParams }: PageProps<"/live/host"
 				<div className="meta">On the projector</div>
 				<h2>Open this on the big screen.</h2>
 				<ul>
-					<li>Players join from their phones; the room sees the clip and an anonymous answer split, never names.</li>
+					<li>Players join from their phones. After each answer comes the scoreboard: points for speed, streak bonuses, and a podium at the end, like Kahoot.</li>
 					<li>Answers open when the clip freezes or ends, and reveal when time&apos;s up or everyone has answered.</li>
 					<li>Enter, space, → or a presentation clicker advances.</li>
 				</ul>

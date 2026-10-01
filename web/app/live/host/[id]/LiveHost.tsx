@@ -7,6 +7,7 @@ import { AnswerButtons, TimerBar, useCountdown } from "@/app/components/Answers"
 import ClipVideo, { ReviewClip, type ClipVideoHandle } from "@/app/components/ClipVideo";
 import type { HostView, LiveAction } from "@/lib/liveState";
 import type { ClipRef } from "@/lib/types";
+import { Podium, Scoreboard } from "../../Leaderboard";
 import { useLiveView } from "../../useLiveView";
 
 /** The projector. Drives the session: it opens answers when the clip stops and reveals when time's up or everyone has answered. */
@@ -15,6 +16,7 @@ export default function LiveHost({ id, joinUrl }: { id: string; joinUrl: string 
 	const [muted, setMuted] = useState(true);
 	const [busy, setBusy] = useState(false);
 	const [showEvidence, setShowEvidence] = useState(false);
+	const [boardFor, setBoardFor] = useState<number | null>(null); // question whose scoreboard is up
 	const video = useRef<ClipVideoHandle>(null);
 	const fired = useRef<string | null>(null); // last automatic move, so it only happens once
 
@@ -51,12 +53,23 @@ export default function LiveHost({ id, joinUrl }: { id: string; joinUrl: string 
 		if (view) auto(view, "reveal");
 	});
 
-	const primary = view && ({ lobby: "start", watching: "open", answering: "reveal", reveal: "next" } as const)[view.status as "lobby" | "watching" | "answering" | "reveal"];
+	const showingBoard = view?.status === "reveal" && boardFor === view.question?.index;
+
+	/** Kahoot order: … → answer reveal → scoreboard → next question. */
+	function advance() {
+		if (!view) return;
+		if (view.status === "reveal" && !showingBoard) setBoardFor(view.question?.index ?? null);
+		else {
+			const action = ({ lobby: "start", watching: "open", answering: "reveal", reveal: "next" } as const)[view.status as "lobby" | "watching" | "answering" | "reveal"];
+			if (action) move(action);
+		}
+	}
+
 	const onKey = useEffectEvent((event: KeyboardEvent) => {
 		// Enter, space, or → (most presentation clickers) advances.
-		if (primary && ["Enter", " ", "ArrowRight", "PageDown"].includes(event.key) && !(event.target instanceof HTMLButtonElement)) {
+		if (["Enter", " ", "ArrowRight", "PageDown"].includes(event.key) && !(event.target instanceof HTMLButtonElement)) {
 			event.preventDefault();
-			move(primary);
+			advance();
 		}
 	});
 	useEffect(() => {
@@ -94,7 +107,17 @@ export default function LiveHost({ id, joinUrl }: { id: string; joinUrl: string 
 				</div>
 			)}
 
-			{q && (
+			{showingBoard && view.leaderboard && q && (
+				<div className="board-screen">
+					<div className="meta">Scoreboard after question {q.index + 1}</div>
+					<Scoreboard standings={view.leaderboard} />
+					<div className="next-row">
+						<button className="button" type="button" disabled={busy} onClick={() => move("next")}>{isLast ? "Final results" : "Next question"}</button>
+					</div>
+				</div>
+			)}
+
+			{q && !showingBoard && (
 				<>
 					<h2>{q.prompt}</h2>
 					{currentClip?.url && (
@@ -133,7 +156,7 @@ export default function LiveHost({ id, joinUrl }: { id: string; joinUrl: string 
 							{view.reveal.sureButWrong > 0 && <div className="calibration">{view.reveal.sureButWrong} {view.reveal.sureButWrong === 1 ? "was" : "were"} certain and still missed it. Worth a rewatch.</div>}
 							{view.reveal.evidence?.url && (showEvidence ? <ReviewClip clip={view.reveal.evidence} /> : <div className="next-row"><button className="button secondary small" type="button" onClick={() => setShowEvidence(true)}>Show an example</button></div>)}
 							<div className="next-row">
-								<button className="button" type="button" disabled={busy} onClick={() => move("next")}>{isLast ? "Finish" : "Next question"}</button>
+								<button className="button" type="button" disabled={busy} onClick={advance}>Scoreboard</button>
 							</div>
 						</div>
 					)}
@@ -143,8 +166,14 @@ export default function LiveHost({ id, joinUrl }: { id: string; joinUrl: string 
 			{view.status === "finished" && (
 				<div className="summary">
 					<div className="meta">Session complete</div>
-					<h2>Team average: {view.summary?.averagePercent ?? 0}%</h2>
-					<p className="hint">Each player sees their own score on their phone. Named results are in the dashboard.</p>
+					{view.leaderboard && view.leaderboard.length > 0 && (
+						<>
+							<Podium standings={view.leaderboard} />
+							<Scoreboard standings={view.leaderboard} limit={view.leaderboard.length} />
+						</>
+					)}
+					<h2 className="page-title">Team average: {view.summary?.averagePercent ?? 0}% right</h2>
+					<p className="hint">Question by question below; confidence and full answers are in the coach dashboard.</p>
 					<ol className="review">
 						{view.summary?.questions.map((s, i) => (
 							<li key={i}><span className={`mark ${s.percentCorrect >= 50 ? "right" : "miss"}`}>{s.percentCorrect}%</span> {s.prompt}</li>

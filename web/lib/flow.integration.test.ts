@@ -105,14 +105,25 @@ describe.skipIf(!enabled)("solo and live flows (real database)", () => {
 		expect((await hostView(db, { id, orgId, sign })).reveal).toMatchObject({ answer: "A", noAnswer: 0, sureButWrong: 1, split: [{ choice: "A", count: 1 }, { choice: "B", count: 1 }, { choice: "C", count: 0 }, { choice: "D", count: 0 }] });
 		expect((await playerView(db, { id, session: p1 })).reveal).toMatchObject({ correct: true, answer: "A" });
 		expect((await playerView(db, { id, session: p2 })).reveal).toMatchObject({ correct: false, answer: "A" });
+		// Kahoot leaderboard after Q1: P One answered right (fast), P Two wrong.
+		const board = (await hostView(db, { id, orgId, sign })).leaderboard!;
+		expect(board.map((s) => [s.name, s.rank])).toEqual([["P One", 1], ["P Two", 2]]);
+		expect(board[0].points).toBeGreaterThan(900); // answered within a second or so of opening
+		expect(board[1].points).toBe(0);
+		expect((await playerView(db, { id, session: p2 })).standing).toMatchObject({ rank: 2, of: 2, points: 0, lastPoints: 0 });
 
 		expect(await advance(db, { id, orgId, action: "next", expected: { status: "reveal", question: 0 } })).toBe(true);
-		expect((await hostView(db, { id, orgId, sign })).status).toBe("answering"); // stat question: no clip phase
+		const answeringQ2 = await hostView(db, { id, orgId, sign });
+		expect(answeringQ2.status).toBe("answering"); // stat question: no clip phase
+		expect(answeringQ2.leaderboard).toBeNull(); // no board while a question is open
 		await submitLiveAnswer(db, { id, session: p1, index: 1, choice: "True" });
 		await advance(db, { id, orgId, action: "reveal", expected: { status: "answering", question: 1 } });
 		expect(await advance(db, { id, orgId, action: "next", expected: { status: "reveal", question: 1 } })).toBe(true);
 
 		expect((await playerView(db, { id, session: p1 })).final).toEqual({ score: 2, total: 2 });
+		const final = await playerView(db, { id, session: p1 });
+		expect(final.standing).toMatchObject({ rank: 1, of: 2, streak: 2 });
+		expect(final.standing!.points).toBeGreaterThan(1900); // two fast right answers + a streak bonus
 		expect((await playerView(db, { id, session: p2 })).final).toEqual({ score: 0, total: 2 });
 		expect((await hostView(db, { id, orgId, sign })).summary).toEqual({ averagePercent: 50, questions: [{ prompt: "What play type is this?", percentCorrect: 50 }, { prompt: "True or false?", percentCorrect: 50 }] });
 		expect((await listActiveSessions(db, orgId)).map((s) => s.id)).not.toContain(id);
