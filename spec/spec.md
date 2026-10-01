@@ -236,9 +236,9 @@ Built in M4 (2026-09-29):
    - Next.js solo quiz with the full question mix (§5).
    - One opponent's clips uploaded.
    - A public demo link. No accounts: attempts are anonymous and not tracked.
-2. *(M2 and M3 built 2026-09-28; pending database upgrade and deploy)* **M2 — Teams and results:** orgs, team codes, members, saved attempts, and a basic per-player scores view.
-3. **M3 — Live sessions:** host screen, phone join, anonymous answer split, a Kahoot-style leaderboard (added after M3).
-4. *(done 2026-09-29)* **M4 — Coach insights:** weak spots by tendency, player trends, self-scout toggle, upcoming-opponent setting.
+2. *(done 2026-09-28; deployed)* **M2 — Teams and results:** orgs, team codes, members, saved attempts, and a basic per-player scores view.
+3. *(done 2026-09-28; deployed. Leaderboard added 2026-10-01)* **M3 — Live sessions:** host screen, phone join, anonymous answer split, a Kahoot-style leaderboard.
+4. *(done 2026-09-29; deployed)* **M4 — Coach insights:** weak spots by tendency, player trends, self-scout toggle, upcoming-opponent setting.
 5. **M5 — Multiple programs:** onboarding a second school, uploading its own Synergy exports, and a data isolation review.
 
 ## 11. Open questions
