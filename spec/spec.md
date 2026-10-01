@@ -208,8 +208,9 @@ Built in M4 (2026-09-29):
 - The source clips stay on the owner's computer (an external drive is being considered). The ingest script records a `video_path` relative to the game folder.
 - The hosted app streams clips from object storage, using **signed, expiring URLs**. The storage bucket is private.
 - Clips must play inline on iOS and Android browsers: H.264 video, AAC audio, and the index at the start of the file so playback can start before the download finishes. *Verified:* the Synergy exports already meet this, so they upload as-is with no re-encoding.
-- **Video is hosted on Cloudflare R2**, in a private bucket; the app hands out signed URLs. Streaming to viewers is free, and storage is $0.015 per GB per month after the first 10 GB (≈ $0.83/month for all 65 GB). The M1 demo uploads one opponent's clips (≈ 5 GB), which fits in the free tier.
+- **Video is hosted on Cloudflare R2**, in a private bucket; the app hands out signed URLs. Streaming to viewers is free, and storage is $0.015 per GB per month after the first 10 GB (≈ $0.83/month for all 65 GB).
 - Uploads go to R2 under `<org>/<game_id>/<clip_no>.mp4`.
+- **On R2 now** (2026-10-01; opponent possessions only, both games each): Emory (183 clips, 2.27 GB), Chicago (160, 2.68 GB), WashU (168, 2.41 GB), Rochester (158, 2.23 GB). About 9.6 GB in total, just under the 10 GB free tier, so the next opponent will start a small storage bill. Other teams are stats-only until their clips are uploaded.
 
 ## 9. Stack
 
