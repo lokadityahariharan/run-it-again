@@ -9,6 +9,7 @@ describe("describeFact", () => {
 		expect(describeFact("action:Handoff:top_player", "#10 Ben Pearce")).toEqual({ label: "Their go-to in Handoff (Ben Pearce)", player: "Ben Pearce", playType: "Handoff" });
 		expect(describeFact("team:top_action", "Spot Up")).toEqual({ label: "What they run most (Spot Up)", player: null, playType: "Spot Up" });
 		expect(describeFact("player:Darren Rubin:read:pnr_read", "Rejects the screen").label).toBe("Darren Rubin's ball-screen read (Rejects the screen)");
+		expect(describeFact("player:Darren Rubin:defend:pnr_read", "Go over the top and contest the pull-up")).toEqual({ label: "Guarding Darren Rubin: ball-screen coverage (Go over the top and contest the pull-up)", player: "Darren Rubin", playType: null });
 		expect(describeFact("something:new", "x").label).toBe("something:new");
 	});
 });

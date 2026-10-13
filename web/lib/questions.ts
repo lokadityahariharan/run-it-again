@@ -1,4 +1,4 @@
-import { actionDetails, PHRASE, readsFor, ROLE, type ReadAspect } from "./synergy";
+import { actionDetails, defenseChoices, PHRASE, readsFor, ROLE, type ReadAspect } from "./synergy";
 import type { Action, ClipRef, FilmClip, GameInfo, Question, QuestionType } from "./types";
 
 /** Every Synergy play type, used to pad choices when a team runs fewer than four. */
@@ -13,8 +13,8 @@ export interface QuizOptions {
 	rng?: () => number;
 }
 
-const VIDEO_TYPES: QuestionType[] = ["name_play_type", "name_player", "predict_action", "name_read"];
-const STAT_TYPES: QuestionType[] = ["stat_player_top_action", "stat_action_top_player", "stat_team_top_action", "stat_true_false", "stat_player_read"];
+const VIDEO_TYPES: QuestionType[] = ["name_play_type", "name_player", "predict_action", "name_read", "defend_read"];
+const STAT_TYPES: QuestionType[] = ["stat_player_top_action", "stat_action_top_player", "stat_team_top_action", "stat_true_false", "stat_player_read", "stat_defend_read"];
 
 /** Deterministic RNG for tests. */
 export function seededRng(seed: number): () => number {
@@ -116,6 +116,15 @@ export function generateQuiz(team: string, clips: FilmClip[], games: Record<stri
 	const roster = [...byPlayer.keys()].map(name);
 	const total = (counts: Map<string, number>) => [...counts.values()].reduce((a, b) => a + b, 0);
 
+	// Habits: a player's usual read, once there's enough film to call it one.
+	type Habit = { player: string; aspect: ReadAspect; answer: string; times: number; of: number };
+	const habits: Habit[] = [];
+	for (const { player, aspect, counts } of byPlayerRead.values()) {
+		const top = leader(counts);
+		if (top && total(counts) >= minReads) habits.push({ player, aspect, answer: top[0], times: top[1], of: total(counts) });
+	}
+	const habitOf = new Map(habits.map((h) => [`${h.player}|${h.aspect.key}`, h]));
+
 	const uploaded = tagged.filter((clip) => clip.video_uploaded);
 	const ref = (clip: FilmClip, pause: ClipRef["pause"] = null): ClipRef => ({ id: clip.id, videoKey: clip.video_key, label: clipLabel(clip, games[clip.game_id]), pause });
 	const describe = (clip: FilmClip) => {
@@ -126,6 +135,28 @@ export function generateQuiz(team: string, clips: FilmClip[], games: Record<stri
 	const evidenceFor = (player: string | null, playType: string | null): ClipRef | null => {
 		const match = shuffle(uploaded, rng).find((clip) => clip.actions.some((a) => (player == null || a.player === player) && (playType == null || a.play_type === playType)));
 		return match ? ref(match) : null;
+	};
+	const habitExample = ({ player, aspect, answer }: Habit): ClipRef | null => {
+		const match = shuffle(uploaded, rng).find((clip) => clip.actions.some((a, i) => a.player === player && readsByClip.get(clip.id)?.[i]?.some((r) => r.aspect.key === aspect.key && r.answer === answer)));
+		return match ? ref(match) : null;
+	};
+	// "Defend" questions: the right call against a player's habit (the answer key is in lib/synergy.ts).
+	const defendQuestion = (habit: Habit, type: "defend_read" | "stat_defend_read", clip: ClipRef | null): Question | null => {
+		const defense = habit.aspect.defense!;
+		const call = defense.respond[habit.answer];
+		const choices = call ? choicesFor(call, defenseChoices(defense), rng) : null;
+		if (!choices) return null;
+		const who = name(habit.player);
+		return {
+			type,
+			prompt: type === "defend_read" ? defense.watch(who) : defense.scout(who),
+			choices,
+			answer: call,
+			detail: `${who}: ${habit.answer.toLowerCase()}, ${habit.times} of ${habit.of} times. ${call}.`,
+			factKey: `player:${habit.player}:defend:${habit.aspect.key}`,
+			clip,
+			evidence: clip ? null : habitExample(habit),
+		};
 	};
 
 	// Video question candidates.
@@ -153,6 +184,14 @@ export function generateQuiz(team: string, clips: FilmClip[], games: Record<stri
 				const choices = choicesFor(answer, aspect.choices, rng);
 				return choices && { type: "name_read", prompt: aspect.watch(name(lead.player)), choices, answer, detail: describe(clip), factKey: `player:${lead.player}:read:${aspect.key}`, clip: ref(clip), evidence: null };
 			} });
+		}
+		// Freeze before the action and ask for the call, on clips where the player shows their habit.
+		const defendable = reads.flatMap(({ aspect, answer }) => {
+			const habit = habitOf.get(`${lead.player}|${aspect.key}`);
+			return aspect.defense && habit && habit.answer === answer ? [habit] : [];
+		});
+		if (defendable.length && (clip.duration_s ?? 0) >= minPredictSeconds) {
+			video.defend_read.push({ type: "defend_read", clipId: clip.id, build: () => defendQuestion(defendable[Math.floor(rng() * defendable.length)], "defend_read", ref(clip, { fraction: 0.3, min: 2 })) });
 		}
 	}
 
@@ -193,15 +232,13 @@ export function generateQuiz(team: string, clips: FilmClip[], games: Record<stri
 	}
 
 	// Scouting reads: a player's usual way of playing an action, once there's enough film to call it a habit.
-	for (const { player, aspect, counts } of byPlayerRead.values()) {
-		const top = leader(counts);
-		if (!top || total(counts) < minReads) continue;
-		const [answer] = top;
+	for (const habit of habits) {
+		const { player, aspect, answer } = habit;
 		stat.stat_player_read.push({ type: "stat_player_read", clipId: null, build: () => {
 			const choices = choicesFor(answer, aspect.choices, rng);
-			const example = shuffle(uploaded, rng).find((clip) => clip.actions.some((a, i) => a.player === player && readsByClip.get(clip.id)?.[i]?.some((r) => r.aspect.key === aspect.key && r.answer === answer)));
-			return choices && { type: "stat_player_read", prompt: aspect.tendency(name(player)), choices, answer, detail: `${name(player)}'s usual ${aspect.title}: ${answer.toLowerCase()}.`, factKey: `player:${player}:read:${aspect.key}`, clip: null, evidence: example ? ref(example) : null };
+			return choices && { type: "stat_player_read", prompt: aspect.tendency(name(player)), choices, answer, detail: `${name(player)}'s usual ${aspect.title}: ${answer.toLowerCase()}.`, factKey: `player:${player}:read:${aspect.key}`, clip: null, evidence: habitExample(habit) };
 		} });
+		if (aspect.defense) stat.stat_defend_read.push({ type: "stat_defend_read", clipId: null, build: () => defendQuestion(habit, "stat_defend_read", null) });
 	}
 
 	for (const pool of [...Object.values(video), ...Object.values(stat)]) pool.splice(0, pool.length, ...shuffle(pool, rng));

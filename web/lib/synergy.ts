@@ -35,6 +35,24 @@ export interface ReadAspect {
 	read: (details: string[]) => string | null;
 	watch: (player: string) => string; // prompt after watching a clip
 	tendency: (player: string) => string; // prompt for a stat question
+	defense?: Defense;
+}
+
+/**
+ * The defensive answer to a read: given how a player usually plays an action,
+ * what's the right way to guard it. This table is the answer key for "defend"
+ * questions, so it encodes coaching judgment; coaches should review it.
+ */
+export interface Defense {
+	title: string; // coach-facing, e.g. "ball-screen coverage"
+	respond: Record<string, string>; // the player's usual read → the call
+	watch: (player: string) => string; // prompt on a frozen clip
+	scout: (player: string) => string; // prompt for a scouting-report question
+}
+
+/** Every call a Defense can give, used as the choices. */
+export function defenseChoices(defense: Defense): string[] {
+	return [...new Set(Object.values(defense.respond))];
 }
 
 const has = (details: string[], token: string) => details.includes(token);
@@ -54,6 +72,17 @@ export const READS: Record<string, ReadAspect[]> = {
 			},
 			watch: (p) => `Ball screen for ${p}. How does it get played?`,
 			tendency: (p) => `When ${p} gets a ball screen, what happens most?`,
+			defense: {
+				title: "ball-screen coverage",
+				respond: {
+					"Uses it and drives": "Go under and wall off the drive",
+					"Uses it and pulls up": "Go over the top and contest the pull-up",
+					"Uses it and passes": "Keep it two-on-two; stay home on shooters",
+					"Rejects the screen": "Sit on the reject; don't jump the screen",
+				},
+				watch: (p) => `Freeze. Ball screen coming for ${p}. What's your coverage?`,
+				scout: (p) => `Scouting report: how do you guard ${p} in ball screens?`,
+			},
 		},
 		{
 			key: "pnr_side",
@@ -88,6 +117,15 @@ export const READS: Record<string, ReadAspect[]> = {
 			read: (d) => (has(d, "Left Shoulder") ? "Left shoulder" : has(d, "Right Shoulder") ? "Right shoulder" : null),
 			watch: (p) => `Which shoulder does ${p} turn over?`,
 			tendency: (p) => `On the block, which shoulder does ${p} usually turn over?`,
+			defense: {
+				title: "post defense",
+				respond: {
+					"Left shoulder": "Take away the left shoulder; force the turn right",
+					"Right shoulder": "Take away the right shoulder; force the turn left",
+				},
+				watch: (p) => `Freeze. ${p} is setting up on the block. How do you play it?`,
+				scout: (p) => `Scouting report: how do you guard ${p} on the block?`,
+			},
 		},
 	],
 	"Spot Up": [
@@ -98,6 +136,17 @@ export const READS: Record<string, ReadAspect[]> = {
 			read: (d) => (has(d, "No Dribble Jumper") ? "Catches and shoots" : has(d, "Drives Left") ? "Drives left" : has(d, "Drives Right") ? "Drives right" : has(d, "Drives Straight") ? "Drives middle" : null),
 			watch: (p) => `${p} catches it spotting up. What's the move?`,
 			tendency: (p) => `When ${p} catches it on a spot-up, what's the usual move?`,
+			defense: {
+				title: "closeout",
+				respond: {
+					"Catches and shoots": "Close out hard, high hand on the shot",
+					"Drives left": "Close out short; take away the left drive",
+					"Drives right": "Close out short; take away the right drive",
+					"Drives middle": "Close out short; force baseline",
+				},
+				watch: (p) => `Freeze. The ball's swinging to ${p}. How do you close out?`,
+				scout: (p) => `Scouting report: how do you close out on ${p}?`,
+			},
 		},
 	],
 	"P&R Roll Man": [
@@ -108,6 +157,16 @@ export const READS: Record<string, ReadAspect[]> = {
 			read: (d) => (has(d, "Rolls to Basket") ? "Rolls to the rim" : has(d, "Pick and Pops") ? "Pops" : has(d, "Slips the Pick") ? "Slips the screen" : null),
 			watch: (p) => `${p} sets the ball screen. Roll, pop, or slip?`,
 			tendency: (p) => `After setting a ball screen, what does ${p} usually do?`,
+			defense: {
+				title: "screener coverage",
+				respond: {
+					"Rolls to the rim": "Drop and protect the rim",
+					"Pops": "Stay attached and close out on the pop",
+					"Slips the screen": "Don't show early; stay home for the slip",
+				},
+				watch: (p) => `Freeze. You're guarding ${p}, the screener. What's your job?`,
+				scout: (p) => `Scouting report: when ${p} sets a ball screen, how should the screener's defender play it?`,
+			},
 		},
 	],
 	Iso: [
@@ -118,6 +177,16 @@ export const READS: Record<string, ReadAspect[]> = {
 			read: (d) => (has(d, "Drives Left") ? "Drives left" : has(d, "Drives Right") ? "Drives right" : has(d, "Early Jumper") ? "Pulls up early" : null),
 			watch: (p) => `${p} isolates. Which way?`,
 			tendency: (p) => `In isolation, which way does ${p} usually go?`,
+			defense: {
+				title: "isolation defense",
+				respond: {
+					"Drives left": "Force the ball right",
+					"Drives right": "Force the ball left",
+					"Pulls up early": "Crowd the ball; take away the early jumper",
+				},
+				watch: (p) => `Freeze. ${p} is isolating on you. What's the plan?`,
+				scout: (p) => `Scouting report: how do you guard ${p} in isolation?`,
+			},
 		},
 	],
 	Handoff: [
@@ -128,6 +197,16 @@ export const READS: Record<string, ReadAspect[]> = {
 			read: (d) => (has(d, "To Basket") ? "Attacks the rim" : has(d, "No Dribble Jumper") ? "Catches and shoots" : has(d, "Dribble Jumper") ? "Pulls up off the dribble" : null),
 			watch: (p) => `${p} takes the handoff. What comes next?`,
 			tendency: (p) => `Off a handoff, what does ${p} usually do?`,
+			defense: {
+				title: "handoff coverage",
+				respond: {
+					"Attacks the rim": "Go under and keep the ball out of the paint",
+					"Catches and shoots": "Get over the handoff; take away the jumper",
+					"Pulls up off the dribble": "Get over the handoff; take away the jumper",
+				},
+				watch: (p) => `Freeze. Handoff coming to ${p}. How do you guard it?`,
+				scout: (p) => `Scouting report: how do you guard ${p} in handoffs?`,
+			},
 		},
 	],
 	"Off Screen": [

@@ -145,6 +145,25 @@ Questions are generated when a quiz starts, from the selected team's quizzable c
   - Watch the clip, then say how the player played it, from the Synergy String details (`web/lib/synergy.ts`).
   - Covered: ball-screen read (uses it and drives, pulls up, or passes; or rejects it), ball-screen spot, post move, post shoulder, spot-up move (catch-and-shoot or drive direction), screener's action (roll, pop, slip), isolation direction, handoff read, off-screen cut, and cut type.
   - Prompts name the player and role, e.g. "Who's the ball handler in this pick-and-roll?" or "Watch #4 Darren Rubin. What's the play type?"
+- **Defensive calls** (`defend_read`, added 2026-10-13 after feedback that questions were too simple):
+  - The clip freezes before the action, like a prediction question, and asks for the right defensive response, e.g. "Freeze. Ball screen coming for #4 Darren Rubin. What's your coverage?"
+  - The answer is the counter to the player's **habit** (their most common read, from at least 4 actions), not to what happens in that one clip. Only clips where the player shows that habit are used, so the replay after the answer shows why.
+  - The answer key is a table in `web/lib/synergy.ts` (`defense` on each read). **It encodes coaching judgment, and coaches should review it against their own scheme.**
+
+    | Habit | The call |
+    |---|---|
+    | Ball screen: uses it and drives | Go under and wall off the drive |
+    | Ball screen: uses it and pulls up | Go over the top and contest the pull-up |
+    | Ball screen: uses it and passes | Keep it two-on-two; stay home on shooters |
+    | Ball screen: rejects the screen | Sit on the reject; don't jump the screen |
+    | Screener: rolls / pops / slips | Drop and protect the rim / Stay attached and close out on the pop / Don't show early; stay home for the slip |
+    | Spot-up: catches and shoots | Close out hard, high hand on the shot |
+    | Spot-up: drives left / right / middle | Close out short and take away the left drive / the right drive / force baseline |
+    | Post: left / right shoulder | Take away that shoulder; force the turn the other way |
+    | Isolation: drives left / right / pulls up early | Force the ball right / left / Crowd the ball; take away the early jumper |
+    | Handoff: attacks the rim / shoots | Go under and keep the ball out of the paint / Get over the handoff; take away the jumper |
+
+  - Wrong choices are the other calls for the same situation. Off-screen cuts, cuts, ball-screen spot, and post moves have no call yet.
 - **Confidence:** after picking, and before the reveal, players rate "How sure are you?" (Guessing, Fairly sure, Certain), stored in `answers.confidence`.
   - Solo: picking stops the timer, then the rating comes.
   - Live: the pick locks in immediately, and the rating is accepted until answers close.
@@ -164,6 +183,9 @@ These are the four modes in today's `filmquiz.py`. They now use the corrected pl
 - **Team → favorite action:** "What does the team run most?"
 - **True/false:** a scouting statement to judge true or false.
 - **Scouting read tendencies** (`stat_player_read`): e.g. "When #4 Darren Rubin gets a ball screen, what happens most?" A player needs at least 4 actions of that kind, with a clear most-common read.
+- **Scouting-report calls** (`stat_defend_read`): the same habits and answer key as the defensive calls in §5.1, without a clip, e.g. "Scouting report: how do you close out on #24 AJ Harris?" Feedback gives the habit and how often, e.g. "catches and shoots, 7 of 9 times".
+
+On real film, a 10-question quiz has about two defensive questions (about 1.4 on clips and 0.5 scouting-report), drawn from 6–11 player habits per opponent.
 
 To avoid trivia from small samples, a player needs **≥ 5 tagged actions** before they appear in stat questions.
 

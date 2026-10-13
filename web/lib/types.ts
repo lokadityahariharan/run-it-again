@@ -44,11 +44,13 @@ export type QuestionType =
 	| "name_player"
 	| "predict_action"
 	| "name_read"
+	| "defend_read"
 	| "stat_player_top_action"
 	| "stat_action_top_player"
 	| "stat_team_top_action"
 	| "stat_true_false"
-	| "stat_player_read";
+	| "stat_player_read"
+	| "stat_defend_read";
 
 export interface Question {
 	type: QuestionType;

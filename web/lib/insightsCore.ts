@@ -2,6 +2,7 @@
 import { READS } from "./synergy";
 
 const READ_TITLES = new Map(Object.values(READS).flat().map((aspect) => [aspect.key, aspect.title]));
+const DEFENSE_TITLES = new Map(Object.values(READS).flat().flatMap((aspect) => (aspect.defense ? [[aspect.key, aspect.defense.title]] : [])));
 
 export interface FactAnswer {
 	factKey: string;
@@ -35,6 +36,7 @@ export function describeFact(factKey: string, answer: string): { label: string; 
 	const parts = factKey.split(":");
 	if (parts[0] === "player" && parts[2] === "does") return { label: `${parts[1]} in ${parts.slice(3).join(":")}`, player: parts[1], playType: parts.slice(3).join(":") };
 	if (parts[0] === "player" && parts[2] === "read") return { label: `${parts[1]}'s ${READ_TITLES.get(parts[3]) ?? parts[3]} (${answer})`, player: parts[1], playType: null };
+	if (parts[0] === "player" && parts[2] === "defend") return { label: `Guarding ${parts[1]}: ${DEFENSE_TITLES.get(parts[3]) ?? parts[3]} (${answer})`, player: parts[1], playType: null };
 	if (parts[0] === "player" && parts[2] === "recognize") return { label: `Recognizing ${parts[1]}`, player: parts[1], playType: null };
 	if (parts[0] === "player" && parts[2] === "top_action") return { label: `${parts[1]}'s go-to (${answer})`, player: parts[1], playType: answer };
 	if (parts[0] === "action" && parts[2] === "top_player") return { label: `Their go-to in ${parts[1]} (${stripJersey(answer)})`, player: stripJersey(answer), playType: parts[1] };

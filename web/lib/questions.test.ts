@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { clipLabel, generateQuiz, seededRng } from "./questions";
+import { READS } from "./synergy";
 import type { FilmClip, GameInfo, Question } from "./types";
 
 const TEAM = "Emory University Eagles";
@@ -132,6 +133,46 @@ describe("generateQuiz", () => {
 			if (q.prompt.startsWith("Ball screen for")) expect(q.answer).toBe(source.synergy_string === reject ? "Rejects the screen" : "Uses it and drives");
 			if (q.prompt.includes("catches it spotting up")) expect(q.answer).toBe("Catches and shoots");
 			expect(q.choices).toContain(q.answer);
+		}
+	});
+
+	it("asks for the defensive call against a player's habit", () => {
+		// Rubin pulls up off ball screens 4 of 6 times; Cole turns over his left shoulder 4 of 4 (short clips, too short to freeze).
+		const pullUp = "4 Darren Rubin > P&R Ball Handler > High P&R > Dribble Off Pick > Dribble Jumper > Miss 2 Pts";
+		const drive = "4 Darren Rubin > P&R Ball Handler > Right P&R > Side > Dribble Off Pick > To Basket > Make 2 Pts";
+		const post = "5 Joe Cole > Post-Up > Right Block > Left Shoulder > To Hook > Make 2 Pts";
+		const film = [
+			...Array.from({ length: 4 }, () => clip("Darren Rubin", "P&R BH", { synergy_string: pullUp })),
+			...Array.from({ length: 2 }, () => clip("Darren Rubin", "P&R BH", { synergy_string: drive })),
+			...Array.from({ length: 4 }, () => clip("Joe Cole", "Post Up", { synergy_string: post, duration_s: 4 })),
+		];
+		const byKey = new Map(film.map((c) => [c.video_key, c]));
+		const all = Array.from({ length: 40 }, (_, seed) => generateQuiz(TEAM, film, games, { count: 10, rng: seededRng(seed) })).flat();
+
+		const scouting = all.filter((q) => q.type === "stat_defend_read");
+		expect(scouting.length).toBeGreaterThan(0);
+		for (const q of scouting) {
+			if (q.prompt.includes("Rubin")) expect(q.answer).toBe("Go over the top and contest the pull-up");
+			if (q.prompt.includes("Cole")) expect(q.answer).toBe("Take away the left shoulder; force the turn right");
+			expect(q.factKey).toMatch(/^player:(Darren Rubin|Joe Cole):defend:/);
+			expect(q.detail).toMatch(/\d+ of \d+ times/);
+			expect(q.detail).not.toMatch(/make|miss/i);
+		}
+
+		const frozen = all.filter((q) => q.type === "defend_read");
+		expect(frozen.length).toBeGreaterThan(0);
+		for (const q of frozen) {
+			expect(q.prompt).toContain("Darren Rubin"); // Cole's clips are too short to freeze
+			expect(q.answer).toBe("Go over the top and contest the pull-up");
+			expect(byKey.get(q.clip!.videoKey)!.synergy_string).toBe(pullUp); // only clips that show the habit
+			expect(q.clip!.pause).toEqual({ fraction: 0.3, min: 2 });
+			expect(q.choices.length).toBe(4);
+		}
+	});
+
+	it("only defends reads that exist", () => {
+		for (const aspect of Object.values(READS).flat()) {
+			for (const read of Object.keys(aspect.defense?.respond ?? {})) expect(aspect.choices, `${aspect.key} defends an unknown read`).toContain(read);
 		}
 	});
 
