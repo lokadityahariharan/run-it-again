@@ -185,12 +185,13 @@ These are the four modes in today's `filmquiz.py`. They now use the corrected pl
 - **Scouting read tendencies** (`stat_player_read`): e.g. "When #4 Darren Rubin gets a ball screen, what happens most?" A player needs at least 4 actions of that kind, with a clear most-common read.
 - **Scouting-report calls** (`stat_defend_read`): the same habits and answer key as the defensive calls in §5.1, without a clip, e.g. "Scouting report: how do you close out on #24 AJ Harris?" Feedback gives the habit and how often, e.g. "catches and shoots, 7 of 9 times".
 
-On real film, a 10-question quiz has about two defensive questions (about 1.4 on clips and 0.5 scouting-report), drawn from 6–11 player habits per opponent.
+How many defensive questions each quiz gets is in §5.3.
 
 To avoid trivia from small samples, a player needs **≥ 5 tagged actions** before they appear in stat questions.
 
 ### 5.3 Mix
 - Default mix: **about 70% video, 30% stat**, with question types rotating so no type appears twice in a row.
+- **Every quiz has defensive calls** (added 2026-10-13): at least one per 5 questions (1 in a 5-question quiz, 2 in 10, 3 in 15), spread through the quiz, on a clip when there's video and from the scouting report otherwise. This applies to solo and live quizzes. The only exception is a team with too little film to show any habit, or fewer habits than the minimum (e.g. Brandeis has two, so a 15-question quiz gets two).
 - The same clip is not used twice in one quiz.
 
 ## 6. Accounts (team code + name)

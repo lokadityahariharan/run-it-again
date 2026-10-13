@@ -207,4 +207,17 @@ describe.skipIf(!existsSync(clipsJson))("generateQuiz on real Emory film", () =>
 			for (const q of questions) expect(q.prompt).not.toMatch(/Carnegie|Tartans/);
 		}
 	});
+
+	it("puts at least one defensive call in every five questions", () => {
+		const byId = Object.fromEntries(emoryGames.map((g) => [g.id, g]));
+		for (const [count, minimum] of [[5, 1], [10, 2], [15, 3]]) {
+			for (let seed = 1; seed <= 50; seed++) {
+				for (const uploaded of [true, false]) { // with video, and stats-only like opponents without uploads
+					const questions = generateQuiz(TEAM, clips.map((c) => ({ ...c, video_uploaded: uploaded })), byId, { count, rng: seededRng(seed) });
+					expect(questions.filter((q) => q.type === "defend_read" || q.type === "stat_defend_read").length, `${count} questions, seed ${seed}`).toBeGreaterThanOrEqual(minimum);
+					checkWellFormed(questions);
+				}
+			}
+		}
+	});
 });

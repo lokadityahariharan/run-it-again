@@ -10,11 +10,13 @@ export interface QuizOptions {
 	minActions?: number; // a player needs this many tagged actions to appear in stat questions
 	minPredictSeconds?: number; // clips shorter than this are too short to freeze meaningfully
 	minReads?: number; // times a player must have run an action before we quiz on how they usually play it
+	defendEvery?: number; // at least one defensive call per this many questions, when the film allows (spec §5.3)
 	rng?: () => number;
 }
 
 const VIDEO_TYPES: QuestionType[] = ["name_play_type", "name_player", "predict_action", "name_read", "defend_read"];
 const STAT_TYPES: QuestionType[] = ["stat_player_top_action", "stat_action_top_player", "stat_team_top_action", "stat_true_false", "stat_player_read", "stat_defend_read"];
+const DEFEND_TYPES: QuestionType[] = ["defend_read", "stat_defend_read"];
 
 /** Deterministic RNG for tests. */
 export function seededRng(seed: number): () => number {
@@ -74,7 +76,7 @@ interface Candidate {
  * questions on uploaded clips and tendency questions over all tagged clips.
  */
 export function generateQuiz(team: string, clips: FilmClip[], games: Record<string, GameInfo>, options: QuizOptions): Question[] {
-	const { count, videoShare = 0.7, minActions = 5, minPredictSeconds = 6, minReads = 4, rng = Math.random } = options;
+	const { count, videoShare = 0.7, minActions = 5, minPredictSeconds = 6, minReads = 4, defendEvery = 5, rng = Math.random } = options;
 	const tagged = clips.filter((clip) => clip.actions.length > 0);
 	const primary = (clip: FilmClip): Action => clip.actions[0];
 
@@ -253,11 +255,11 @@ export function generateQuiz(team: string, clips: FilmClip[], games: Record<stri
 	const usedFacts = new Set<string>();
 	const questions: Question[] = [];
 
-	const take = (kind: "video" | "stat", lastType: QuestionType | undefined): Question | null => {
+	const take = (kind: "video" | "stat", lastType: QuestionType | undefined, only?: QuestionType[]): Question | null => {
 		const order = rotation[kind];
 		for (let attempt = 0; attempt < order.length; attempt++) {
 			const type = order[attempt];
-			if (type === lastType) continue;
+			if (type === lastType || (only && !only.includes(type))) continue;
 			const pool = pools[kind][type];
 			while (pool.length) {
 				const candidate = pool.shift()!;
@@ -273,12 +275,20 @@ export function generateQuiz(team: string, clips: FilmClip[], games: Record<stri
 		return null;
 	};
 
-	for (const kind of plan) {
+	// Defensive calls are the hardest questions, so every quiz gets at least one per
+	// `defendEvery` questions, due around the middle of each stretch.
+	const defendGoal = Math.max(1, Math.floor(count / defendEvery));
+	let defended = 0;
+
+	for (const [i, kind] of plan.entries()) {
 		const lastType = questions.at(-1)?.type;
 		const other = kind === "video" ? "stat" : "video";
+		const behind = defended < Math.floor(((i + 1) * defendGoal) / count + 0.5);
+		const defend = behind ? (take(kind, lastType, DEFEND_TYPES) ?? take(other, lastType, DEFEND_TYPES)) : null;
 		// Repeating a type back-to-back is allowed only when nothing else is left.
-		const question = take(kind, lastType) ?? take(other, lastType) ?? take(kind, undefined) ?? take(other, undefined);
+		const question = defend ?? take(kind, lastType) ?? take(other, lastType) ?? take(kind, undefined) ?? take(other, undefined);
 		if (!question) break;
+		if (DEFEND_TYPES.includes(question.type)) defended++;
 		questions.push(question);
 	}
 	return questions;
